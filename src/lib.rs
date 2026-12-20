@@ -1,4 +1,5 @@
 pub mod book;
+pub mod rule_diff;
 use facet_match::{Ledger, Suggestion};
 use facet_query::{Entry, Query};
 use facet_report::Row;

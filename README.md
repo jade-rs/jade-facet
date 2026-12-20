@@ -124,6 +124,30 @@ cargo run --locked -- book check target/audit-book target/reviewed.json
 
 実運用では、確認済みの `book.json` を台帳の編集者が変更できない場所に保管してください。比較用のコピーにも明細と操作者名が含まれます。両方を書き換えられた場合や、比較用のコピーを作る前に行われた変更は検出できません。
 
+## 承認ルールの変更で影響を受ける入金を調べる
+
+[変更案](examples/proposed-rule.json) に `{"executive_at":1000001}` と指定し、現行の100万円から100万1円へしきい値を上げる例です。比較には Z3 を使います。
+
+```sh
+cargo run --locked -- diff-rule examples/proposed-rule.json examples/settlement.json
+cargo run --locked -- diff-rule examples/proposed-rule.json examples/csv/config.json examples/csv/sales.csv examples/csv/payments.csv
+```
+
+どちらの入力でも、G2 の売上100万円だけが承認必須から不要に変わります。入金 B02 が1円不足していても、判定には集計後の売上額を使います。
+
+- `current` と `proposed` は現行と提案のルールです。`changes` は判定が変わる金額帯を返します。`from_yen` と `through_yen` の両端を含みます。同じルールなら空配列です。
+- `affected` は実際に判定が変わる行です。`before` と `after` は変更前後の役員承認の要否です。入金のない売上では `payment` が null になります。金額帯に該当する行がなければ `affected` は空です。
+
+台帳では確定済みの入金だけを比較します。次の例は上で作成した台帳の版1を使います。版を省略すると最新版を読みます。結果には参照した `revision` が含まれます。
+
+```sh
+cargo run --locked -- book diff-rule target/demo-book examples/proposed-rule.json 1
+```
+
+比較は台帳やルールを更新しません。差分があっても正常終了します。Z3 は非負の64ビット整数の全域で、金額帯の内側の判定が報告どおりで、外側に違いがないことを検査します。検査が完了しなければ結果を出さずに失敗します。この検査は単一のしきい値モデルが対象です。100万円以上で承認必須という方針への適合は、適用したいルールを含む入力で `verify` を実行してください。
+
+Rust からは `Job::diff_rule(proposed)` と `Book::diff_rule(proposed, revision)` を使えます。
+
 ## 入金照合の仕様
 
 [入力例](examples/settlement.json) の金額はすべて円単位の非負整数です。上限は Rust の `u64::MAX` です。未知のフィールド、空白だけの ID やグループ名、同じ表での ID 重複はエラーになります。キーは前後の空白も含めて完全一致で比較します。
@@ -152,6 +176,7 @@ export TENKEI=/path/to/tenkei/target/debug/tenkei
 ./scripts/conform.sh history
 ./scripts/conform.sh audit
 ./scripts/conform.sh checkpoint
+./scripts/conform.sh rule_diff
 ```
 
 [候補探索の仕様](specs/suggestions.qnt) は売上3件の非空部分集合を列挙し、7ケースで候補の内容と順序を検査します。
@@ -164,6 +189,8 @@ export TENKEI=/path/to/tenkei/target/debug/tenkei
 
 [操作記録の仕様](specs/audit.qnt) は再送や拒否で記録が増えないことを検査します。ドライバーは新しい記録の時刻がコマンド実行中に収まることも確認します。[保管済み台帳との照合仕様](specs/checkpoint.qnt) は操作者、時刻、入力、割り当ての変更と履歴の欠落を検査します。
 
+[承認ルールの差分仕様](specs/rule_diff.qnt) は同一条件、1円の差、承認範囲の拡大、該当行がない場合、台帳の版ごとの影響を検査します。
+
 仕様を変更したら Quint で履歴を再生成し、期待値の差分を確認してから照合を再実行します。
 
 ```sh
@@ -174,6 +201,7 @@ quint test specs/book.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/history.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/audit.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/checkpoint.qnt --out-itf 'specs/{test}.itf.json'
+quint test specs/rule_diff.qnt --out-itf 'specs/{test}.itf.json'
 ```
 
 この初版は照合キーを入力で指定します。グループをまたぐ探索、Excel や M 言語の取り込み、汎用決定表、PDF 出力は未対応です。

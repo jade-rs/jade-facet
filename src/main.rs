@@ -5,10 +5,18 @@ use std::{env, process::ExitCode};
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
     let (mode, paths) = args.split_first().ok_or(
-        "usage: jade-facet book ... | jade-facet <run|suggest|report|verify|confirm CHOICES.json> (JOB.json | CONFIG.json SALES.csv PAYMENTS.csv)",
+        "usage: jade-facet book ... | jade-facet <run|suggest|report|verify|diff-rule RULE.json|confirm CHOICES.json> (JOB.json | CONFIG.json SALES.csv PAYMENTS.csv)",
     )?;
     if mode == "book" {
         println!("{}", storage::run(paths)?);
+        return Ok(());
+    }
+    if mode == "diff-rule" {
+        let (rule, inputs) = paths
+            .split_first()
+            .ok_or("expected RULE.json and job input")?;
+        let diff = input::load(inputs)?.diff_rule(input::json(rule)?)?;
+        println!("{}", serde_json::to_string_pretty(&diff)?);
         return Ok(());
     }
     if mode == "confirm" {
@@ -32,7 +40,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Some(yen) => return Err(format!("missing executive approval at {yen} yen").into()),
             None => println!("unsat: executive approval required for all amounts >= 1000000 yen"),
         },
-        _ => return Err("expected run, suggest, report, verify, confirm or book".into()),
+        _ => {
+            return Err("expected run, suggest, report, verify, diff-rule, confirm or book".into());
+        }
     }
     Ok(())
 }

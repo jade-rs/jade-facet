@@ -181,6 +181,20 @@ impl Book {
         })
     }
 
+    pub fn diff_rule(
+        &self,
+        proposed: facet_rules::Rule,
+        revision: Option<u64>,
+    ) -> Result<crate::rule_diff::RuleDiff, String> {
+        let view = self.at(revision.unwrap_or(self.revision))?;
+        crate::rule_diff::compare(
+            self.job.rule,
+            proposed,
+            Some(view.revision),
+            view.state.confirmed,
+        )
+    }
+
     pub fn check_against(&self, trusted: &Book) -> Result<u64, String> {
         if self.job != trusted.job {
             return Err("job differs from the trusted book".into());

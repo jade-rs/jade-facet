@@ -155,7 +155,34 @@ def checkpoint(commands, directory):
     return observations
 
 
+def rule_diff(commands, directory):
+    read(directory, "init", "examples/confirmation.json")
+    read(directory, "confirm", "0", "examples/choices.json")
+    read(directory, "cancel", "1", "B01")
+    path = Path(directory) / "book.json"
+    saved = path.read_bytes()
+    proposal = Path(directory) / "rule.json"
+    observations = []
+    for command in commands:
+        rule = {"executive_at": command["proposed"]}
+        proposal.write_text(json.dumps(rule))
+        revision = command["revision"]
+        if revision == -1:
+            output = subprocess.check_output(
+                [sys.argv[1], "diff-rule", proposal, "examples/settlement.json"]
+            )
+            report = json.loads(output)
+        else:
+            report = read(directory, "diff-rule", proposal, str(revision))
+            if report["revision"] != revision:
+                raise ValueError("wrong book revision")
+        if path.read_bytes() != saved or report["proposed"] != rule:
+            raise ValueError("comparison changed the book or substituted another rule")
+        observations.append({"changes": report["changes"], "affected": report["affected"]})
+    return observations
+
+
 with tempfile.TemporaryDirectory() as directory:
     commands = json.load(sys.stdin)
-    driver = {"audit": audit, "checkpoint": checkpoint}.get(sys.argv[2], replay)
+    driver = {"audit": audit, "checkpoint": checkpoint, "rule_diff": rule_diff}.get(sys.argv[2], replay)
     json.dump(driver(commands, directory), sys.stdout)
