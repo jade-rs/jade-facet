@@ -12,7 +12,7 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-const USAGE: &str = "book init DIR JOB.json | book init DIR CONFIG.json SALES.csv PAYMENTS.csv | book show DIR [REV] | book history DIR | book diff-rule DIR RULE.json [REV] | book check DIR TRUSTED.json | book restore DIR REV TARGET [--actor NAME] | book confirm DIR REV CHOICES.json [--actor NAME] | book cancel DIR REV PAYMENT [--actor NAME]";
+const USAGE: &str = "book init DIR JOB.json | book init DIR CONFIG.json SALES.csv PAYMENTS.csv | book show DIR [REV] | book history DIR | book decide DIR TABLE.json [REV] | book diff-table DIR OLD.json NEW.json [REV] | book diff-rule DIR RULE.json [REV] | book check DIR TRUSTED.json | book restore DIR REV TARGET [--actor NAME] | book confirm DIR REV CHOICES.json [--actor NAME] | book cancel DIR REV PAYMENT [--actor NAME]";
 
 pub fn run(args: &[String]) -> Result<String, Box<dyn Error>> {
     let [action, directory, params @ ..] = args else {
@@ -27,11 +27,22 @@ pub fn run(args: &[String]) -> Result<String, Box<dyn Error>> {
         save(dir, &book, true)?;
         return Ok(to_string_pretty(&view)?);
     }
-    if matches!(action.as_str(), "show" | "history" | "check" | "diff-rule") {
+    if matches!(
+        action.as_str(),
+        "show" | "history" | "check" | "diff-rule" | "decide" | "diff-table"
+    ) {
         let book: Book = serde_json::from_reader(File::open(path)?)?;
         return Ok(match (action.as_str(), params) {
-            ("show", []) => to_string_pretty(&book.view()?)?,
-            ("show", [revision]) => to_string_pretty(&book.at(revision.parse()?)?)?,
+            ("show", rest) if rest.len() <= 1 => to_string_pretty(&view(&book, rest)?)?,
+            ("decide", [table, rest @ ..]) if rest.len() <= 1 => {
+                let view = view(&book, rest)?;
+                let revision = view.revision;
+                let confirmed = view.decide(&input::json(table)?)?;
+                to_string_pretty(&serde_json::json!({"revision":revision,"confirmed":confirmed}))?
+            }
+            ("diff-table", [old, new, rest @ ..]) if rest.len() <= 1 => to_string_pretty(
+                &view(&book, rest)?.diff_table(&input::json(old)?, &input::json(new)?)?,
+            )?,
             ("diff-rule", [rule, rest @ ..]) if rest.len() <= 1 => {
                 let revision = rest.first().map(|rev| rev.parse()).transpose()?;
                 to_string_pretty(&book.diff_rule(input::json(rule)?, revision)?)?
@@ -95,4 +106,11 @@ fn save(dir: &Path, book: &Book, initial: bool) -> Result<(), Box<dyn Error>> {
     #[cfg(unix)]
     File::open(dir)?.sync_all()?;
     Ok(())
+}
+
+fn view(book: &Book, revision: &[String]) -> Result<jade_facet::book::View, Box<dyn Error>> {
+    Ok(match revision.first() {
+        Some(rev) => book.at(rev.parse()?)?,
+        None => book.view()?,
+    })
 }

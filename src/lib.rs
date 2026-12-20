@@ -1,5 +1,6 @@
 pub mod book;
 pub mod rule_diff;
+pub mod table_diff;
 use facet_match::{Ledger, Settlement, Suggestion};
 use facet_query::{Entry, Query};
 use facet_report::Row;
@@ -57,22 +58,28 @@ impl Job {
     }
 
     pub fn decide(&self, table: &Table) -> Result<Vec<Decision>, String> {
-        let compiled = table.compile()?;
-        Ok(self
-            .settlements()?
-            .into_iter()
-            .map(|settlement| {
-                let rule = compiled.decide(settlement.due, settlement.matched);
-                Decision {
-                    settlement,
-                    rule_id: rule.id.clone(),
-                    executive: rule.executive,
-                }
-            })
-            .collect())
+        decide_rows(table, self.settlements()?)
     }
 
     pub fn run(&self) -> Result<Vec<Row>, String> {
         Ok(facet_report::decide(self.settlements()?, self.rule))
     }
+}
+
+fn decide_rows(
+    table: &Table,
+    rows: impl IntoIterator<Item = Settlement>,
+) -> Result<Vec<Decision>, String> {
+    let compiled = table.compile()?;
+    Ok(rows
+        .into_iter()
+        .map(|settlement| {
+            let rule = compiled.decide(settlement.due, settlement.matched);
+            Decision {
+                settlement,
+                rule_id: rule.id.clone(),
+                executive: rule.executive,
+            }
+        })
+        .collect())
 }

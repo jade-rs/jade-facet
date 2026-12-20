@@ -83,3 +83,90 @@ fn invalid_table_rejects_the_entire_job() {
         assert!(result.stdout.is_empty());
     }
 }
+
+#[test]
+fn compares_csv_and_json_and_rejects_invalid_tables_on_either_side() {
+    let old = "examples/approval-table.json";
+    let new = "examples/proposed-table.json";
+    let run = |args: &[&str]| {
+        let output = cli().arg("diff-table").args(args).output().unwrap();
+        assert!(output.status.success());
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let report = run(&[old, new, "examples/settlement.json"]);
+    assert_eq!(
+        report,
+        run(&[
+            old,
+            new,
+            "examples/csv/config.json",
+            "examples/csv/sales.csv",
+            "examples/csv/payments.csv"
+        ])
+    );
+    assert_eq!(report["affected"][0]["payment"], "B01");
+    let dir = tempfile::tempdir().unwrap();
+    let bad = dir.path().join("gap.json");
+    fs::write(&bad, r#"{"rows":[]}"#).unwrap();
+    for pair in [[old, bad.to_str().unwrap()], [bad.to_str().unwrap(), new]] {
+        let output = cli()
+            .arg("diff-table")
+            .args(pair)
+            .arg("examples/settlement.json")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+    }
+}
+
+#[test]
+fn book_tables_use_only_confirmations_at_the_requested_revision_without_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = |action: &str, args: &[&str]| {
+        cli()
+            .args(["book", action])
+            .arg(dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let read = |action: &str, args: &[&str]| {
+        let output = book(action, args);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    read("init", &["examples/confirmation.json"]);
+    read("confirm", &["0", "examples/choices.json"]);
+    read("cancel", &["1", "B01"]);
+    let path = dir.path().join("book.json");
+    let original = fs::read(&path).unwrap();
+    let old = "examples/approval-table.json";
+    let new = "examples/proposed-table.json";
+    let past = read("decide", &[old, "1"]);
+    assert_eq!(past["revision"], 1);
+    assert_eq!(past["confirmed"].as_array().unwrap().len(), 2);
+    assert_eq!(past["confirmed"][0]["rule_id"], "ordinary");
+    assert_eq!(past["confirmed"][0]["executive"], false);
+    let latest = read("decide", &[new]);
+    assert_eq!(latest["revision"], 2);
+    assert_eq!(latest["confirmed"].as_array().unwrap().len(), 1);
+    assert_eq!(latest["confirmed"][0]["payment"], "B02");
+    assert_eq!(latest["confirmed"][0]["executive"], true);
+    assert_eq!(
+        read("diff-table", &[old, new]),
+        read("diff-table", &[old, new, "2"])
+    );
+    for output in [
+        book("diff-table", &[old, new, "3"]),
+        book("decide", &[old, "3"]),
+    ] {
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+    }
+    assert_eq!(fs::read(path).unwrap(), original);
+}

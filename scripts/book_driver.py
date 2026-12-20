@@ -155,12 +155,52 @@ def checkpoint(commands, directory):
     return observations
 
 
-def rule_diff(commands, directory):
+def setup_comparison(directory):
     read(directory, "init", "examples/confirmation.json")
     read(directory, "confirm", "0", "examples/choices.json")
     read(directory, "cancel", "1", "B01")
     path = Path(directory) / "book.json"
     saved = path.read_bytes()
+    return path, saved
+
+
+def table_diff(commands, directory):
+    path, saved = setup_comparison(directory)
+    old = Path("examples/approval-table.json")
+    renamed = json.loads(old.read_text())
+    renamed["rows"][0]["id"] = "renamed"
+    exception = json.loads(old.read_text())
+    exception["rows"][-1]["from_yen"] = 1000001
+    for matched in [False, True]:
+        exception["rows"].append({
+            "id": "exact" if matched else "exception", "matched": matched,
+            "from_yen": 1000000, "through_yen": 1000000, "executive": matched,
+        })
+    tables = {"proposal": Path("examples/proposed-table.json")}
+    for name, table in [("rename", renamed), ("exception", exception)]:
+        tables[name] = Path(directory) / (name + ".json")
+        tables[name].write_text(json.dumps(table))
+
+    observations = []
+    for command in commands:
+        new = tables[command["scenario"]]
+        revision = command["revision"]
+        if revision == -1:
+            report = json.loads(subprocess.check_output(
+                [sys.argv[1], "diff-table", old, new, "examples/settlement.json"]
+            ))
+        else:
+            report = read(directory, "diff-table", old, new, str(revision))
+            if report.pop("revision") != revision:
+                raise ValueError("wrong book revision")
+        if path.read_bytes() != saved:
+            raise ValueError("comparison changed the book")
+        observations.append(report)
+    return observations
+
+
+def rule_diff(commands, directory):
+    path, saved = setup_comparison(directory)
     proposal = Path(directory) / "rule.json"
     observations = []
     for command in commands:
@@ -184,5 +224,6 @@ def rule_diff(commands, directory):
 
 with tempfile.TemporaryDirectory() as directory:
     commands = json.load(sys.stdin)
-    driver = {"audit": audit, "checkpoint": checkpoint, "rule_diff": rule_diff}.get(sys.argv[2], replay)
+    driver = {"audit": audit, "checkpoint": checkpoint, "rule_diff": rule_diff,
+              "table_diff": table_diff}.get(sys.argv[2], replay)
     json.dump(driver(commands, directory), sys.stdout)

@@ -148,9 +148,30 @@ cargo run --locked -- check-table examples/approval-table.json &&
 - `issues` は抜けや重複のある金額区間です。`rows` が空なら抜け、複数の ID があれば重複です。
 - `violations` は100万円以上で承認不要とする行ごとに、該当する最小金額と照合結果の例を示します。
 
-`decide` は Rust だけで表全体の抜けと重複を検査し、問題があれば判定を出力しません。100万円以上の承認方針を検査するのは `check-table` です。`decide` は入力内の `rule` に代えて指定した決定表を使います。既存の `run`、台帳、`diff-rule` は引き続き単一しきい値を使います。
+`decide` は Rust だけで表全体の抜けと重複を検査し、問題があれば判定を出力しません。100万円以上の承認方針を検査するのは `check-table` です。`decide` は入力内の `rule` に代えて指定した決定表を使います。既存の `run`、`book show`、`diff-rule` は引き続き単一しきい値を使います。
 
 Rust API では `facet_verify::check_table` と `Job::decide` を使います。同じ表を繰り返し評価する場合は `Table::compile` の結果を再利用できます。
+
+## 決定表の変更で影響を受ける取引を調べる
+
+[変更案](examples/proposed-table.json) は照合結果にかかわらず10万円以上で承認を求めます。現行表と変更案をこの順で渡します。
+
+```sh
+cargo run --locked -- check-table examples/proposed-table.json &&
+  cargo run --locked -- diff-table examples/approval-table.json examples/proposed-table.json examples/settlement.json
+```
+
+- `changes` は取引の有無にかかわらず、承認要否が変わる金額帯を返します。この例では不一致の0〜99,999円で承認が不要になり、一致の100,000〜999,999円で必要になります。行の改名や分割だけでは差分は出ません。
+- `affected` は入力のうち承認要否が変わる取引を、新旧の行 ID とともに返します。この例では B01 だけが `ordinary` から `review` に変わります。入力には `decide` と同じ CSV 形式も使えます。
+
+台帳では指定した版の確定済み取引だけを判定・比較します。版を省略すると最新版を使います。どちらも台帳や保存済みの承認ルールを変更しません。
+
+```sh
+cargo run --locked -- book decide target/demo-book examples/approval-table.json 1
+cargo run --locked -- book diff-table target/demo-book examples/approval-table.json examples/proposed-table.json 1
+```
+
+比較時は両方の表で抜けや重複を拒否します。100万円以上の承認方針に違反する変更案も比較できるため、採用前に `check-table` で検査してください。
 
 ## 承認ルールの変更で影響を受ける入金を調べる
 
@@ -206,6 +227,7 @@ export TENKEI=/path/to/tenkei/target/debug/tenkei
 ./scripts/conform.sh checkpoint
 ./scripts/conform.sh rule_diff
 ./scripts/conform.sh decision
+./scripts/conform.sh table_diff
 ```
 
 [候補探索の仕様](specs/suggestions.qnt) は売上3件の非空部分集合を列挙し、7ケースで候補の内容と順序を検査します。
@@ -222,6 +244,8 @@ export TENKEI=/path/to/tenkei/target/debug/tenkei
 
 [決定表の仕様](specs/decision.qnt) は境界金額、照合結果、抜け、重複、承認方針への違反を検査し、適用された行 ID まで比較します。
 
+[決定表の差分仕様](specs/table_diff.qnt) は改名、承認条件の緩和と厳格化、100万円ちょうどの例外、台帳の確定前・確定後・取消後を照合します。
+
 仕様を変更したら Quint で履歴を再生成し、期待値の差分を確認してから照合を再実行します。
 
 ```sh
@@ -234,6 +258,7 @@ quint test specs/audit.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/checkpoint.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/rule_diff.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/decision.qnt --out-itf 'specs/{test}.itf.json'
+quint test specs/table_diff.qnt --out-itf 'specs/{test}.itf.json'
 ```
 
 この初版は照合キーを入力で指定します。グループをまたぐ探索、Excel や M 言語の取り込み、汎用決定表、PDF 出力は未対応です。
