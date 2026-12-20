@@ -344,3 +344,11 @@ dialog::backdrop {background:#162d3757;backdrop-filter:blur(2px)}
   .step .row {grid-column:auto}
   .step {grid-template-columns:24px 1fr auto}
 }
+.report-tools {flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.report-tools .tabs {margin-bottom:0}
+.report-title {flex-wrap:wrap;overflow-wrap:anywhere}
+.paper .hint {white-space:pre-wrap;overflow-wrap:anywhere}
+.layout-head {margin:18px 0 8px}
+.columns {margin-bottom:14px}
+.layout-column {border-bottom:1px solid #edf2f3;padding:3px 0;font-size:13px}
+.layout-column label {cursor:pointer}

@@ -6,7 +6,7 @@ use crate::{recipe::Recipe, storage};
 use axum::response::Response;
 use facet_formats::Sheet;
 use facet_query::pipeline::{Grid, Plan};
-use facet_report::Line;
+use facet_report::{Column, Filter, Layout, Line};
 use facet_rules::{Rule, table::Table};
 use jade_facet::{
     Choice, Job,
@@ -81,6 +81,7 @@ enum Request {
         revision: u64,
         scope: Scope,
         format: Format,
+        layout: Option<Layout>,
     },
     DownloadGrid {
         grid: Grid,
@@ -110,6 +111,7 @@ enum Format {
     Csv,
     Xlsx,
     Html,
+    Preview,
 }
 
 fn check_table_size(table: &Table) -> Result<()> {
@@ -245,6 +247,7 @@ pub(super) fn handle(root: &Path, body: &[u8]) -> Result<Response> {
                 .clone()
                 .unwrap_or_else(|| threshold_table(book.job().rule));
             let confirmed = view.diff_table(&old, &table)?;
+            facet_verify::verify_table_changes(&old, &table, &confirmed.changes)?;
             let new = table.compile()?;
             let mut affected = Vec::new();
             for row in book.job().balances(Some(&old))? {
@@ -263,6 +266,7 @@ pub(super) fn handle(root: &Path, body: &[u8]) -> Result<Response> {
             revision,
             scope,
             format,
+            layout,
         } => {
             let dir = directory(root, &id)?;
             let summary: workspace::Summary = read(&dir, "summary.json")?;
@@ -278,17 +282,24 @@ pub(super) fn handle(root: &Path, body: &[u8]) -> Result<Response> {
                     ("消込確定一覧", confirmed_lines(&view, &table)?)
                 }
             };
+            let layout = layout.unwrap_or_else(|| Layout {
+                title: title.into(),
+                columns: Column::ALL.to_vec(),
+                filter: Filter::All,
+                note: String::new(),
+            });
+            let report = layout.render(&rows)?;
+            if matches!(format, Format::Preview) {
+                return json(&report);
+            }
             if matches!(format, Format::Html) {
-                let caption = format!("{title}　版 {revision}");
-                return Ok(content(
-                    "text/html; charset=utf-8",
-                    facet_report::statement(&summary.name, &caption, &rows),
-                ));
+                let caption = format!("{}　版 {revision}", summary.name);
+                return Ok(content("text/html; charset=utf-8", report.html(&caption)));
             }
             let sheet = Sheet {
                 name: title.into(),
-                columns: facet_report::COLUMNS.map(String::from).to_vec(),
-                rows: rows.iter().map(Line::cells).collect(),
+                columns: report.columns,
+                rows: report.rows,
             };
             download(sheet, format)
         }
@@ -338,6 +349,6 @@ fn download(sheet: Sheet, format: Format) -> Result<Response> {
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             facet_formats::xlsx(&[sheet])?,
         )),
-        Format::Html => Err("変換結果はCSVまたはExcelで保存してください".into()),
+        Format::Html | Format::Preview => Err("変換結果はCSVまたはExcelで保存してください".into()),
     }
 }

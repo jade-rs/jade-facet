@@ -4,6 +4,7 @@ import {
   historical, revision, commit, saveJSON
 } from './common.js'
 import { dataPage, dataActions, dataChange, resetData } from './data.js'
+import { reportActions, reportPage, resetReport } from './report.js'
 import { rulesPage, ruleActions, ruleChange, resetRules } from './rules.js'
 
 const pages = {
@@ -14,7 +15,7 @@ const statuses = {
   single: ['候補あり','blue','link'], many:['複数候補','purple','stack'],
   missing:['要確認','orange','alert'], done:['確定済み','green','done']
 }
-let selected = '', candidate = 0, filter = 'all', search = '', scope = 'groups', pageIndex = 0
+let selected = '', candidate = 0, filter = 'all', search = '', pageIndex = 0
 let groupFilter = 'all'
 const PER_PAGE = 35
 
@@ -66,6 +67,7 @@ async function load(id,rev) {
   if (changed) {
     selected=''; filter='all'; search=''; pageIndex=0; groupFilter='all'
     resetData()
+    resetReport()
   }
   resetRules()
   candidate=0
@@ -235,20 +237,6 @@ function statement(rows,interactive=false) {
     <tbody class="totals"><tr><td colspan="3">合計　${rows.length} 件</td><td class="num">${yen(total(rows,'due'))}</td><td class="num">${yen(total(rows,'paid'))}</td><td class="num">${signed(total(rows,'paid')-total(rows,'due'))}</td><td colspan="3"></td></tr></tbody>
     </table></div>`
 }
-function reportPage() {
-  const rows=s.book[scope]
-  const name=scope==='groups'?'入金照合表':'消込確定一覧'
-  const exportButtons=['xlsx','csv','html'].map(format=>button('export',format==='xlsx'?'Excel':format.toUpperCase(),'download','','data-format="'+format+'"')).join('')
-  return `<div class="nonprint">${heading('帳票出力','表示している版の判定を印刷、またはファイルに保存します。',exportButtons+button('print','印刷・PDF','print','primary'))}
-    <div class="tabs isolated"><button data-action="scope" data-scope="groups" aria-pressed="${scope==='groups'}">入金照合表</button><button data-action="scope" data-scope="confirmed" aria-pressed="${scope==='confirmed'}">消込確定一覧</button></div></div>
-    <div class="panel paper">
-      <div class="sheet-brand"><strong>JADE FACET</strong><span>${esc(s.book.name)}　版 ${s.book.view.revision}</span></div>
-      <h2>${name}</h2>
-      ${statement(rows)}
-      <p class="hint">差額は入金額から売上額を引いた値です。役員承認は要否を示します。</p>
-    </div>`
-}
-
 const actionName={confirm:'消込の確定',cancel:'確定の取消',restore:'過去版の復元',policy:'承認ルールの変更',init:'台帳を作成'}
 function historyPage() {
   const {history,view,latest}=s.book
@@ -332,11 +320,7 @@ const actions={
   'group-detail':()=>showGroup(s.groups.get(selectedPayment().group)),
   'inspect-group':el=>showGroup(s.groups.get(el.dataset.group)),
   'group-filter':el=>{groupFilter=el.dataset.filter;render()},
-  'to-report':()=>{scope='groups';go('report')},
-  scope:el=>{scope=el.dataset.scope;render()},
-  export:el=>download('export',{...revision(),scope,format:el.dataset.format},
-    s.book.name+'_'+(scope==='groups'?'入金照合表':'消込確定一覧')+'_版'+revision().revision+'.'+el.dataset.format),
-  print:()=>window.print(),
+  ...reportActions,
   view:el=>load(s.book.id,Number(el.dataset.rev)),
   restore:()=>{
     const target=revision().revision

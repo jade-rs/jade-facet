@@ -1,19 +1,17 @@
 import {
   $, $$, state as s, MAX, esc, fmt, yen, amount, button, tool, tag, heading, option,
-  field, approval, range, notify, fail, modal, api, download, importFile, readJSON, saveJSON,
-  revision, historical, commit, icon, empty
+  field, approval, range, modal, api, download, importFile, readJSON, saveJSON,
+  revision, historical, commit, icon
 } from './common.js'
 
-let draft, outcome, threshold, serial=0
+let draft, outcome, serial=0
 const inputs=['id','from_yen','through_yen','matched','executive']
 const matchText=v=>v==null?'両方':v?'一致':'不一致'
-const label=b=>b?'必要':'不要'
 const toDraft = row => ({id:row.id,from_yen:String(row.from_yen),through_yen:row.through_yen==MAX?'':String(row.through_yen),
   matched:row.matched==null?'':String(row.matched),executive:String(row.executive)})
 
 export function resetRules(){
   draft=s.book.active.rows.map(toDraft)
-  threshold=String(s.book.job.rule.executive_at)
   clear()
 }
 function clear(){
@@ -92,7 +90,7 @@ function changes({changes,groups,confirmed}){
         <td>${approval(row.before)} <code>${esc(row.before_id)}</code></td>
         <td>${approval(row.after)} <code>${esc(row.after_id)}</code></td></tr>`).join('')}</tbody></table></div>`:''}`
   return `<div class="impacts">
-    <h3>承認要否が変わる金額帯</h3>
+    <h3>承認要否が変わる金額帯　<span class="accent tiny">Z3 で差分を検証済み</span></h3>
     ${changes.length ? changes.map(c=>`<div class="pair"><span>${matchText(c.matched)}　${range(c)}</span>
       <div class="row">${approval(c.before)}${icon('arrow',15)}${approval(c.after)}</div></div>`).join('') : '<p class="muted">現行と同じ判定です。</p>'}
     ${table(groups,'group','影響を受けるグループ') }
@@ -162,7 +160,6 @@ export const ruleActions={
     const value=amount(form.get('limit'))
     const result=await api('verify_rule',{current:s.book.job.rule,proposed:{executive_at:value}})
     const note=result.change?'初期しきい値との差分は '+range(result.change)+' です。':'初期しきい値と同じ判定です。'
-    threshold=String(value)
     draft=result.table.rows.map(toDraft);clear();s.render()
     await verify(note)
   }),

@@ -151,6 +151,7 @@ async fn asset(uri: Uri) -> Response {
         "/app.js" => ("text/javascript", include_str!("../../web/app.js")),
         "/common.js" => ("text/javascript", include_str!("../../web/common.js")),
         "/data.js" => ("text/javascript", include_str!("../../web/data.js")),
+        "/report.js" => ("text/javascript", include_str!("../../web/report.js")),
         "/rules.js" => ("text/javascript", include_str!("../../web/rules.js")),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
