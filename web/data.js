@@ -1,7 +1,7 @@
 import {
-  $, $$, state as s, esc, amount, button, tool, tag, heading, option, field,
+  $, state as s, esc, amount, button, tool, tag, heading, option, field,
   modal, fail, notify, api, importFile, readJSON, saveJSON, download, empty,
-  icon, total, yen
+  total, yen
 } from './common.js'
 
 const sides = {sales:'売上', payments:'入金'}

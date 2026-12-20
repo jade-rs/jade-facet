@@ -37,4 +37,4 @@ if [ -n "${TENKEI_BASE:-}" ] && [ -f "$TENKEI_BASE/$law.json" ]; then
 else
   set -- -- "$@"
 fi
-exec "${TENKEI:-tenkei}" conform "facet.$law" --trace "specs/${law}Test.itf.json" "$@"
+exec "${TENKEI:-tenkei}" conform "facet.$law" --trace "specs/${law}Test.itf.json" --timeout-ms "${TENKEI_TIMEOUT_MS:-120000}" "$@"

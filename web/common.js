@@ -14,17 +14,30 @@ export const amount = (value, name = '金額') => {
   return BigInt(text)
 }
 
-// Preserve Rust u64 values, including the open-ended approval table upper bound.
+// Older browsers round u64 before invoking a JSON reviver. Quote only unquoted integers.
+const nativeNumbers = typeof JSON.rawJSON === 'function' && JSON.parse('0',(_,v,context)=>context?.source)==='0'
+const jsonToken = /"(?:[^"\\]|\\.)*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g
 export function parse(text) {
+  const prefix=nativeNumbers?'':crypto.randomUUID()
+  if (!nativeNumbers) {
+    text=text.replace(jsonToken,token=>/^-?\d{16,}$/.test(token)?'"'+prefix+token+'"':token)
+  }
   return JSON.parse(text, (_, v, context) => {
+    if(prefix && typeof v==='string' && v.startsWith(prefix)) return BigInt(v.slice(prefix.length))
     if (typeof v !== 'number' || Number.isSafeInteger(v)) return v
     if (!context?.source || !/^-?\d+$/.test(context.source))
-      throw Error('大きな整数を扱うには最新版のブラウザをお使いください。')
+      throw Error('金額と版番号は整数で指定してください。')
     return BigInt(context.source)
   })
 }
-export const encode = (value, pretty = false) => JSON.stringify(value,
-  (_, v) => typeof v === 'bigint' ? JSON.rawJSON(v.toString()) : v, pretty ? 2 : 0)
+export function encode(value, pretty = false) {
+  const prefix=nativeNumbers?'':crypto.randomUUID()
+  const text=JSON.stringify(value, (_,v)=>{
+    if (typeof v!=='bigint') return v
+    return nativeNumbers?JSON.rawJSON(v.toString()):prefix+v
+  }, pretty?2:0)
+  return nativeNumbers?text:text.replace(new RegExp('"'+prefix+'(-?[0-9]+)"','g'),'$1')
+}
 
 const paths = {
   data:'M3 5h18v14H3z M3 10h18 M3 15h18 M10 5v14',
@@ -104,18 +117,39 @@ $('#dialog').addEventListener('submit', async event => {
   event.preventDefault()
   if (!onConfirm || event.submitter?.disabled) return
   if(event.submitter) event.submitter.disabled=true
-  try { await onConfirm(new FormData(event.target)); close() }
-  catch (error) { fail(error) }
+  $('#dialog .feedback').hidden=true
+  try { await onConfirm(new FormData(event.target)); if(event.target.isConnected) close() }
+  catch (error) { if(event.target.isConnected) fail(error);else notify(error.message,true) }
   finally { if(event.submitter) event.submitter.disabled=false }
 })
 
+function describe(reason) {
+  if(reason.startsWith('starting z3:')) return 'Z3 を起動できません。z3 コマンドを利用できる状態で Facet を起動してください。'
+  if(reason.includes('inconclusive z3 response')||reason.startsWith('z3 exited')) return 'Z3 が検証を完了できませんでした。しばらく待ってから再検証してください。'
+  if(reason.includes('duplicate sale id:')||reason.includes('duplicate payment id:'))
+    return 'ID の重複があります。売上と入金それぞれで ID を一意にしてください。 '+reason.split('id: ').at(-1)
+  if(reason.includes('id and group must be nonblank')) return '空欄の ID または取引先があります。元の表と列の指定を確認してください。'
+  if(reason.startsWith('more than 100 candidates for payment ')) return '入金 '+reason.split('payment ')[1]+' の候補が100件を超えます。対象売上を絞ってください。'
+  return reason.replace(/^step (\d+): /,'手順 $1　')
+    .replace(/unknown column (.+)/,'列 $1 がありません。手順の列名を確認してください。')
+    .replace(/duplicate column (.+)/,'列 $1 が重複しています。列名を変更してください。')
+    .replace('append requires the same column names','縦に追加する表の列名をそろえてください。')
+    .replace('pivot requires distinct key, attribute and value columns','キー・属性・値には別々の列を選んでください。')
+    .replace(/row (\d+), column (.+): expected an i64/,'データ $1 行目の $2 は整数が必要です。「円表記を整数に変換」を先に試してください。')
+}
+
 async function request(path,body, contentType) {
-  const result = await fetch(path,{method:'POST',headers:{'Content-Type':contentType,'X-Facet':'studio'},body})
+  let result
+  try {
+    result=await fetch(path,{method:'POST',headers:{'Content-Type':contentType,'X-Facet':'studio'},body})
+  } catch {
+    throw Error('Facet に接続できません。起動したターミナルを確認し、最新版を読み込んで保存状態を確認してください。')
+  }
   if (!result.ok) {
     const reason = await result.text()
     if (result.status === 409) throw Error('別の操作で台帳が更新されました。「最新版を読み込む」で現在の状態を確認してください。')
     if (result.status === 413) throw Error('ファイルが大きすぎます。データを分割してください。')
-    throw Error(reason || '処理を完了できませんでした。')
+    throw Error(describe(reason) || '処理を完了できませんでした。')
   }
   return result
 }

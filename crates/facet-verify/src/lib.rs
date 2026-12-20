@@ -74,7 +74,7 @@ fn solve(query: &str) -> Result<bool, String> {
 
 fn run_z3(query: &str) -> Result<String, String> {
     let mut child = Command::new("z3")
-        .args(["-in", "-T:5"])
+        .args(["-in", "-T:30"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

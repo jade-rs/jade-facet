@@ -275,9 +275,9 @@ function help(){
   modal('Facet の使い方',`<ol class="guide">
     <li><b>入金照合</b><p>サンプルの B01 は売上 A01 と A02 の合計10万円に一致します。「この候補で確定」を押します。</p></li>
     <li><b>グループ集計</b><p>北辰工業は入金が1円不足しています。取引先名を押すと売上と入金の内訳が開きます。</p></li>
-    <li><b>承認ルール</b><p>「10万円以上」を選んで検証すると、B01 の承認要否の変化を確認できます。台帳への適用には Z3 が必要です。</p></li>
+    <li><b>承認ルール</b><p>「しきい値で作成」で 100000 を指定して検証すると、B01 の承認要否の変化を確認できます。台帳への適用には Z3 が必要です。</p></li>
     <li><b>帳票出力と履歴</b><p>確定一覧を Excel や PDF で保存できます。以前の版に戻すには変更履歴から版を選び、復元します。</p></li>
-    <li><b>自分のデータを試す</b><p>データ準備で売上・入金を取り込み、列を選んで別の台帳を作ります。サンプルは台帳管理から何度でも複製できます。</p></li>
+    <li><b>データ準備</b><p>「変換例を試す」で12手順を確認できます。自分のファイルを使うときは「新規台帳」で売上と入金を追加します。入力用の Excel は台帳管理から保存できます。</p></li>
   </ol>`)
 }
 
@@ -323,7 +323,7 @@ const actions={
   'inspect-group':el=>showGroup(s.groups.get(el.dataset.group)),
   'group-filter':el=>{groupFilter=el.dataset.filter;render()},
   ...reportActions,
-  view:el=>load(s.book.id,Number(el.dataset.rev)),
+  view:el=>load(s.book.id,BigInt(el.dataset.rev)),
   restore:()=>{
     const target=revision().revision
     modal('版 '+target+' を復元',`<p>版 ${s.book.latest} の確定内容と承認ルールを、版 ${target} の状態に戻します。現在の状態も履歴に残ります。</p>`,

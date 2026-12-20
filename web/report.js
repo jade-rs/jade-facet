@@ -1,5 +1,5 @@
-import { $, $$, state as s, esc, fmt, icon, button, tool, tag, heading, field, option, modal, empty,
-  fail, api, download, revision, readJSON, saveJSON } from './common.js'
+import { $, state as s, esc, fmt, button, tool, tag, heading, field, option, modal, empty,
+  api, download, revision, readJSON, saveJSON } from './common.js'
 
 const titles={groups:'入金照合表',confirmed:'消込確定一覧'}
 const columns={group:'グループ',sales:'売上 ID',payments:'入金 ID',due:'売上額',paid:'入金額',difference:'差額',matched:'照合',executive:'役員承認',rule_id:'ルール ID'}
@@ -15,6 +15,7 @@ function params(format,layout=layouts[scope]){return {...revision(),format,scope
 function table(report, layout) {
   const money=i=>['due','paid','difference'].includes(layout.columns[i])
   const display=(v,i)=>{
+    if(v==='') return ''
     if (money(i)) return fmt(v)
     if (layout.columns[i]==='matched') return tag(v,v==='一致'?'green':'orange')
     if (layout.columns[i]==='executive') return tag(v,v==='必要'?'orange':'neutral')
@@ -24,7 +25,7 @@ function table(report, layout) {
   return `<div class="scroll"><table class="report-table">
     <thead><tr>${report.columns.map((v,i)=>`<th class="${money(i)?'num':''}">${esc(v)}</th>`).join('')}</tr></thead>
     <tbody>${report.rows.map(row).join('')}</tbody>
-    ${report.totals.some(Boolean)?`<tbody class="totals">${row(report.totals)}</tbody>`:''}
+    ${report.totals.some(Boolean)?`<tbody class="totals">${row(report.totals.map((v,i)=>layout.columns[i]==='group'?'合計':v))}</tbody>`:''}
   </table></div>`
 }
 async function refresh(){
@@ -71,6 +72,7 @@ function customize() {
     })
 }
 async function apply(layout) {
+  if(!layout || !Array.isArray(layout.columns)) throw Error('表示する列を含むレイアウト設定を選んでください。')
   await api('export',params('preview',layout))
   layouts[scope]={filter:'all',note:'',...layout}
   s.render()

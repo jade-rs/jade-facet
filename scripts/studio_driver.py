@@ -28,7 +28,7 @@ def server(directory):
 
 def request(url, path, body, content_type="application/json"):
     headers = {"Content-Type": content_type, "Origin": url, "X-Facet": "studio"}
-    with urlopen(Request(url + path, data=body, headers=headers), timeout=20) as response:
+    with urlopen(Request(url + path, data=body, headers=headers), timeout=90) as response:
         return response.read()
 
 

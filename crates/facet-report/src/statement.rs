@@ -93,8 +93,13 @@ impl Rendered {
         out.push_str("</tbody>");
         if self.totals.iter().any(|v| !v.is_empty()) {
             out.push_str("<tbody class=\"total\"><tr>");
-            for total in &self.totals {
-                write!(out, "<td>{}</td>", escape(total)).unwrap();
+            for (label, total) in self.columns.iter().zip(&self.totals) {
+                let text = if label == COLUMNS[Column::Group as usize] {
+                    "合計"
+                } else {
+                    total
+                };
+                write!(out, "<td>{}</td>", escape(text)).unwrap();
             }
             out.push_str("</tr></tbody>");
         }

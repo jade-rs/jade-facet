@@ -7,6 +7,7 @@ function invalidate(){
   const output=$('#allocation-result')
   if (!output) return
   output.innerHTML=''
+  $('#dialog .feedback').hidden=true
   $('#allocation-commit').disabled=true
 }
 
@@ -67,7 +68,14 @@ export const allocationActions={
     const proposed=additional??await readJSON($('#allocation-file').files[0])
     if(!Array.isArray(proposed)) throw Error('入金 ID と売上 ID の配列を指定してください。')
     const all=confirmed.concat(proposed)
-    const {issues}=await api('allocations',{id:s.book.id,choices:all})
+    const output=$('#allocation-result')
+    output.textContent='Z3 で割当を検証しています…'
+    let issues
+    try {
+      issues=(await api('allocations',{id:s.book.id,choices:all})).issues
+    } finally {
+      if(token===version) output.textContent=''
+    }
     if(token!==version||!$('#dialog[open] #allocation-result')) return
     const success=issues.length===0
     const details=success?all.length+' 件を検査しました。重複割当・金額不一致・条件違反はありません。':issues.map(x=>esc(x.message)).join('<br>')

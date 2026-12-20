@@ -128,9 +128,12 @@ function importRules(){
     let rows
     if(file.name.toLowerCase().endsWith('.json')){
       const table=await readJSON(file)
-      if(Object.keys(table).length!==1||!Array.isArray(table.rows)) throw Error('決定表には rows を指定してください。')
-      rows=table.rows.map(r=>{
-        if(Object.keys(r).some(k=>!inputs.includes(k))||typeof r.id!=='string') throw Error('決定表の項目を確認してください。')
+      if(!table||Object.keys(table).length!==1||!Array.isArray(table.rows)) throw Error('決定表には rows を指定してください。')
+      rows=table.rows.map((r,i)=>{
+        if(!r||Object.keys(r).some(k=>!inputs.includes(k)) || typeof r.id!=='string' ||
+          ![r.from_yen,r.through_yen].every(n=>typeof n==='bigint'||Number.isSafeInteger(n)) ||
+          typeof r.executive!=='boolean' || (r.matched!=null && typeof r.matched!=='boolean'))
+          throw Error((i+1)+'行目の項目を確認してください。金額は整数、判定は true または false で指定します。')
         return toDraft(r)
       })
     } else {
