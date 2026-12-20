@@ -5,8 +5,8 @@ law=${1-settlement}
 target=${CARGO_TARGET_DIR:-target}/debug
 
 case "$law" in
-  refresh)
-    set -- node scripts/refresh_driver.mjs
+  refresh|selection)
+    set -- node "scripts/${law}_driver.mjs"
     ;;
   all)
     for trace in specs/*Test.itf.json; do
