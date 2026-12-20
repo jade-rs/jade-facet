@@ -1,0 +1,4 @@
+[
+  {"payment":"B01","sales":["A01","A02"]},
+  {"payment":"B02","sales":["A03"]}
+]

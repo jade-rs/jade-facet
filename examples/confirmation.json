@@ -1,0 +1,14 @@
+{
+  "query": {"min_yen": 1},
+  "rule": {"executive_at": 100000},
+  "sales": [
+    {"id":"A01","group":"G1","yen":60000},
+    {"id":"A02","group":"G1","yen":40000},
+    {"id":"A03","group":"G1","yen":100000}
+  ],
+  "payments": [
+    {"id":"B01","group":"G1","yen":100000},
+    {"id":"B02","group":"G1","yen":100000},
+    {"id":"B03","group":"G1","yen":140000}
+  ]
+}
