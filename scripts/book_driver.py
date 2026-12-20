@@ -3,6 +3,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 
 def run(*args):
@@ -106,7 +107,55 @@ def replay(commands, directory):
     return observations
 
 
+def checkpoint(commands, directory):
+    path = Path(directory) / "book.json"
+    baseline = Path(directory) / "reviewed.json"
+    read(directory, "init", "examples/confirmation.json")
+    empty = path.read_bytes()
+    read(directory, "confirm", "0", "examples/choices.json", "--actor", "Sam")
+    baseline.write_bytes(path.read_bytes())
+    read(directory, "cancel", "1", "B01")
+    extended = path.read_bytes()
+    observations = []
+    for case in commands:
+        data = json.loads(extended)
+        match case:
+            case "identical":
+                data = json.loads(baseline.read_bytes())
+            case "extended" | "restored":
+                pass
+            case "actor_changed":
+                data["history"][0]["audit"]["actor"] = "Lee"
+            case "time_changed":
+                data["history"][0]["audit"]["recorded_at_ms"] += 1
+            case "input_changed":
+                data["job"]["rule"]["executive_at"] += 1
+            case "allocation_changed":
+                first, second = data["history"][1]["previous"]
+                first["sales"], second["sales"] = second["sales"], first["sales"]
+                data["choices"] = [second]
+            case "truncated":
+                data = json.loads(empty)
+            case _:
+                raise ValueError(case)
+        path.write_text(json.dumps(data))
+        if case == "restored":
+            read(directory, "restore", "2", "1")
+        revision = read(directory, "show")["revision"]
+        before = path.read_bytes()
+        result = run("check", directory, baseline)
+        if path.read_bytes() != before:
+            raise ValueError("check modified the book")
+        if result.returncode == 0:
+            if json.loads(result.stdout) != {"checked_through": 1}:
+                raise ValueError("wrong reference revision")
+        elif result.returncode != 1 or result.stdout or not result.stderr:
+            raise RuntimeError(result)
+        observations.append({"accepted": result.returncode == 0, "revision": revision})
+    return observations
+
+
 with tempfile.TemporaryDirectory() as directory:
     commands = json.load(sys.stdin)
-    driver = audit if commands and "actor" in commands[0] else replay
+    driver = {"audit": audit, "checkpoint": checkpoint}.get(sys.argv[2], replay)
     json.dump(driver(commands, directory), sys.stdout)

@@ -181,6 +181,23 @@ impl Book {
         })
     }
 
+    pub fn check_against(&self, trusted: &Book) -> Result<u64, String> {
+        if self.job != trusted.job {
+            return Err("job differs from the trusted book".into());
+        }
+        let base = trusted.history()?.base_revision;
+        if self.history()?.base_revision != base || !self.history.starts_with(&trusted.history) {
+            return Err(format!(
+                "history differs through revision {}",
+                trusted.revision
+            ));
+        }
+        if self.snapshot(trusted.revision)? != trusted.choices {
+            return Err(format!("choices differ at revision {}", trusted.revision));
+        }
+        Ok(trusted.revision)
+    }
+
     pub fn restore(&mut self, expected: u64, target: u64) -> Result<View, String> {
         self.update(expected, Update::Restore(target), None)
     }

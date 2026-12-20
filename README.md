@@ -94,9 +94,35 @@ cargo run --locked -- book restore target/demo-book 2 1
 
 `restore DIR 現在の版 復元元の版` は台帳全体の確定内容を復元します。例では B01 と B02 が確定した状態を版3として保存し、版2も引き続き参照できます。復元元が現在と同じ内容なら版は進みません。現在の版が古い場合や復元元が存在しない場合は更新を拒否します。
 
-旧形式の台帳は、保存されている版から履歴を開始します。それ以前の版は復元できません。履歴は台帳と同じファイルに保存するため、版数と確定件数に応じて容量が増えます。操作した人や時刻は記録せず、ファイルを失うと履歴も失われます。
+旧形式の台帳は、保存されている版から履歴を開始します。それ以前の版は復元できません。履歴は台帳と同じファイルに保存するため、版数と確定件数に応じて容量が増えます。ファイルを失うと履歴も失われます。
 
 Rust API では `Book::history`、`Book::at`、`Book::restore` を使います。
+
+## 操作者を記録し、保管済みの台帳と照合する
+
+`book confirm`、`book cancel`、`book restore` の末尾に `--actor 名前` を指定できます。空白だけの名前や制御文字を含む名前は拒否します。CLI は版が進んだときだけ、履歴の `audit` に次の値を保存します。
+
+| 項目 | 内容 |
+| --- | --- |
+| `actor` | 申告された名前。省略時は null |
+| `recorded_at_ms` | 端末の時計で取得した Unix 時刻。単位はミリ秒 |
+
+名前の本人確認は行いません。端末の時刻が戻る場合もあるため、変更順の判断には版番号を使います。過去の記録に `audit` がなければそのまま残します。Rust から記録を付ける場合は `Book::update` に `Update` と `Some(Audit { actor, recorded_at_ms })` を渡します。
+
+次の例は版1の台帳をコピーし、版2に進んだ後で版1までの履歴を照合します。新しい保存先で実行してください。
+
+```sh
+cargo run --locked -- book init target/audit-book examples/confirmation.json
+cargo run --locked -- book confirm target/audit-book 0 examples/choices.json --actor 田中
+cp -n target/audit-book/book.json target/reviewed.json
+cargo run --locked -- book cancel target/audit-book 1 B01 --actor Lee
+cargo run --locked -- book history target/audit-book
+cargo run --locked -- book check target/audit-book target/reviewed.json
+```
+
+成功時は `checked_through` に照合した版番号が返ります。`book check` は入力データ、ルール、履歴の開始版、保管した版までの操作と確定内容を比較します。相違や履歴の欠落があればエラー終了します。保管した版の後に追加された更新は、台帳内での整合性だけを検査します。
+
+実運用では、確認済みの `book.json` を台帳の編集者が変更できない場所に保管してください。比較用のコピーにも明細と操作者名が含まれます。両方を書き換えられた場合や、比較用のコピーを作る前に行われた変更は検出できません。
 
 ## 入金照合の仕様
 
@@ -124,6 +150,8 @@ export TENKEI=/path/to/tenkei/target/debug/tenkei
 ./scripts/conform.sh confirmation
 ./scripts/conform.sh book
 ./scripts/conform.sh history
+./scripts/conform.sh audit
+./scripts/conform.sh checkpoint
 ```
 
 [候補探索の仕様](specs/suggestions.qnt) は売上3件の非空部分集合を列挙し、7ケースで候補の内容と順序を検査します。
@@ -134,6 +162,8 @@ export TENKEI=/path/to/tenkei/target/debug/tenkei
 
 [履歴の仕様](specs/history.qnt) は12操作で、確定件数が同じ別の割り当てへの復元、古い版の拒否、復元済みの版からの再復元を検査します。最後に各版を読み直し、当時の出力と比較します。
 
+[操作記録の仕様](specs/audit.qnt) は再送や拒否で記録が増えないことを検査します。ドライバーは新しい記録の時刻がコマンド実行中に収まることも確認します。[保管済み台帳との照合仕様](specs/checkpoint.qnt) は操作者、時刻、入力、割り当ての変更と履歴の欠落を検査します。
+
 仕様を変更したら Quint で履歴を再生成し、期待値の差分を確認してから照合を再実行します。
 
 ```sh
@@ -142,6 +172,8 @@ quint test specs/suggestions.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/confirmation.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/book.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/history.qnt --out-itf 'specs/{test}.itf.json'
+quint test specs/audit.qnt --out-itf 'specs/{test}.itf.json'
+quint test specs/checkpoint.qnt --out-itf 'specs/{test}.itf.json'
 ```
 
 この初版は照合キーを入力で指定します。グループをまたぐ探索、Excel や M 言語の取り込み、汎用決定表、PDF 出力は未対応です。

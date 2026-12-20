@@ -18,7 +18,7 @@ pub struct Confirmation {
     pub remaining: Vec<Suggestion>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Job {
     pub query: Query,

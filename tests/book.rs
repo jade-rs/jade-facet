@@ -127,3 +127,44 @@ fn restore_preserves_history_and_never_reuses_a_revision() {
     }
     assert_eq!(fs::read(path).unwrap(), before);
 }
+
+#[test]
+fn check_accepts_new_revisions_but_rejects_a_rewritten_actor() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let path = dir.join("book.json");
+    let reviewed = dir.join("reviewed.json");
+    assert!(
+        book(dir, "init")
+            .arg("examples/confirmation.json")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let confirm = book(dir, "confirm")
+        .args(["0", "examples/choices.json", "--actor", "田中"])
+        .output()
+        .unwrap();
+    assert!(confirm.status.success());
+    fs::copy(&path, &reviewed).unwrap();
+    let cancel = book(dir, "cancel")
+        .args(["1", "B01", "--actor", "Lee"])
+        .output()
+        .unwrap();
+    assert!(cancel.status.success());
+    let check = || book(dir, "check").arg(&reviewed).output().unwrap();
+    let result = check();
+    assert!(result.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&result.stdout).unwrap(),
+        json!({"checked_through":1})
+    );
+    let mut saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["history"][0]["audit"]["actor"], "田中");
+    saved["history"][0]["audit"]["actor"] = "Lee".into();
+    fs::write(path, saved.to_string()).unwrap();
+    let failed = check();
+    assert!(!failed.status.success());
+    assert!(failed.stdout.is_empty());
+}
