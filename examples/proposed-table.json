@@ -1,0 +1,6 @@
+{
+  "rows": [
+    {"id":"small","from_yen":0,"through_yen":99999,"executive":false},
+    {"id":"review","from_yen":100000,"through_yen":18446744073709551615,"executive":true}
+  ]
+}
