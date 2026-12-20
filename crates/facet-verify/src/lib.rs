@@ -1,3 +1,5 @@
+mod allocation;
+pub use allocation::{Allocation, AllocationCheck, AllocationIssue, check_allocations};
 mod table;
 pub use table::{TableCheck, Violation, check_table, verify_table_changes};
 

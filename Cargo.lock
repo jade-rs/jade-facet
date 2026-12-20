@@ -276,6 +276,7 @@ dependencies = [
 name = "facet-verify"
 version = "0.1.0"
 dependencies = [
+ "facet-query",
  "facet-rules",
  "serde",
 ]
