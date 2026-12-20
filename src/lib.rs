@@ -1,10 +1,11 @@
+pub mod book;
 use facet_match::{Ledger, Suggestion};
 use facet_query::{Entry, Query};
 use facet_report::Row;
 use facet_rules::Rule;
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Choice {
     pub payment: String,
@@ -17,7 +18,7 @@ pub struct Confirmation {
     pub remaining: Vec<Suggestion>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Job {
     pub query: Query,

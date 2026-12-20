@@ -1,11 +1,16 @@
 mod input;
+mod storage;
 use std::{env, process::ExitCode};
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
     let (mode, paths) = args.split_first().ok_or(
-        "usage: jade-facet <run|suggest|report|verify|confirm CHOICES.json> (JOB.json | CONFIG.json SALES.csv PAYMENTS.csv)",
+        "usage: jade-facet book ... | jade-facet <run|suggest|report|verify|confirm CHOICES.json> (JOB.json | CONFIG.json SALES.csv PAYMENTS.csv)",
     )?;
+    if mode == "book" {
+        println!("{}", serde_json::to_string_pretty(&storage::run(paths)?)?);
+        return Ok(());
+    }
     if mode == "confirm" {
         let (selections, inputs) = paths
             .split_first()
@@ -27,7 +32,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Some(yen) => return Err(format!("missing executive approval at {yen} yen").into()),
             None => println!("unsat: executive approval required for all amounts >= 1000000 yen"),
         },
-        _ => return Err("expected run, suggest, report, verify or confirm".into()),
+        _ => return Err("expected run, suggest, report, verify, confirm or book".into()),
     }
     Ok(())
 }

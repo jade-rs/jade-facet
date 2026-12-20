@@ -58,8 +58,27 @@ cargo run --locked -- confirm examples/choices.json examples/csv/config.json exa
 
 - 売上 ID の順序を変えて同じ選択を再送しても、確定行は増えません。出力は入金と売上それぞれの入力順です。
 - 候補にない組み合わせ、同じ ID の重複、確定済み入金への別の割り当て、使用済み売上の再利用を拒否します。
-- CLI は毎回入力から台帳を再構築します。元データと選択ファイルを一緒に保管してください。別の実行との間で台帳を共有しません。
+- 単発の `confirm` は毎回入力から台帳を再構築します。元データと選択ファイルを一緒に保管してください。別の実行との間で台帳を共有しません。
 - Rust の `facet_match::Ledger::confirm` は初回に `Outcome::Confirmed`、再送に `Outcome::Replayed` を返します。拒否した場合、直前の台帳を維持します。
+
+## 消し込みを保存して取り消す
+
+`book` はローカルの専用ディレクトリに台帳を保存します。新しい保存先を指定してください。既存の台帳は初期化できません。
+
+```sh
+cargo run --locked -- book init target/demo-book examples/confirmation.json
+cargo run --locked -- book confirm target/demo-book 0 examples/choices.json
+cargo run --locked -- book cancel target/demo-book 1 B01
+cargo run --locked -- book show target/demo-book
+```
+
+初期版は0です。B01 と B02 をまとめて確定すると版が1に進みます。B01 を取り消すと版は2になり、B02 は確定済みのままです。A01 と A02 が解放され、B04 に A01 を割り当てられます。
+
+`book init` には JSON の代わりに設定ファイル、売上 CSV、入金 CSV の3パスも渡せます。初期化時の入力と確定した選択を `book.json` に平文で保存します。元ファイルの変更は反映しません。履歴や取り消し前の版は保存しません。
+
+- 更新には `book show` が返す `revision` を指定します。現在の版で同じ確定を繰り返しても版は進みません。古い版、未確定の入金の取り消し、空の選択、競合する選択は拒否します。
+- 同じ台帳への更新は `book.lock` で排他制御し、一時ファイルを書き終えてから台帳を置き換えます。操作中に応答が途切れたら、`book show` で保存状態を確認してください。古い操作の版番号だけを差し替えて再送すると、後から確定した内容を取り消すおそれがあります。
+- Rust では `jade_facet::book::Book` の `confirm`、`cancel`、`view` を使います。ファイルの保存とロックは CLI が担当します。
 
 ## 入金照合の仕様
 
@@ -85,11 +104,14 @@ export TENKEI=/path/to/tenkei/target/debug/tenkei
 ./scripts/conform.sh
 ./scripts/conform.sh suggestions
 ./scripts/conform.sh confirmation
+./scripts/conform.sh book
 ```
 
 [候補探索の仕様](specs/suggestions.qnt) は売上3件の非空部分集合を列挙し、7ケースで候補の内容と順序を検査します。
 
 [消し込みの仕様](specs/confirmation.qnt) は同じ台帳に9操作を適用します。各操作の結果、確定済み明細、未確定の入金と残りの候補を比較します。
+
+[保存と取り消しの仕様](specs/book.qnt) は12操作の履歴です。[ドライバー](scripts/book_driver.py) は Python 3.10 以上で CLI を呼び出し、毎回別プロセスで台帳を読み直します。成功可否、版番号、確定した組み合わせ、候補がある入金 ID を照合します。
 
 仕様を変更したら Quint で履歴を再生成し、期待値の差分を確認してから照合を再実行します。
 
@@ -97,6 +119,7 @@ export TENKEI=/path/to/tenkei/target/debug/tenkei
 quint test specs/settlement.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/suggestions.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/confirmation.qnt --out-itf 'specs/{test}.itf.json'
+quint test specs/book.qnt --out-itf 'specs/{test}.itf.json'
 ```
 
 この初版は照合キーを入力で指定します。グループをまたぐ探索、Excel や M 言語の取り込み、汎用決定表、PDF 出力は未対応です。
