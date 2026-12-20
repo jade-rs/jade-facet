@@ -1,3 +1,4 @@
+pub mod balances;
 pub mod book;
 pub mod rule_diff;
 pub mod table_diff;

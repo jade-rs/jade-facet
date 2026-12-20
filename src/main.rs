@@ -7,7 +7,7 @@ const REQUIRED_AT: u64 = 1_000_000;
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
     let (mode, paths) = args.split_first().ok_or(
-        "usage: jade-facet book ... | jade-facet check-table TABLE.json | jade-facet <run|suggest|report|verify|decide TABLE.json|diff-table OLD.json NEW.json|diff-rule RULE.json|confirm CHOICES.json> (JOB.json | CONFIG.json SALES.csv PAYMENTS.csv)",
+        "usage: jade-facet book ... | jade-facet check-table TABLE.json | jade-facet <run|balances|suggest|report|verify|decide TABLE.json|diff-table OLD.json NEW.json|diff-rule RULE.json|confirm CHOICES.json> (JOB.json | CONFIG.json SALES.csv PAYMENTS.csv)",
     )?;
     if mode == "book" {
         println!("{}", storage::run(paths)?);
@@ -59,6 +59,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let job = input::load(paths)?;
     match mode.as_str() {
+        "balances" => println!("{}", serde_json::to_string_pretty(&job.balances(None)?)?),
         "run" => println!("{}", serde_json::to_string_pretty(&job.run()?)?),
         "suggest" => {
             let suggestions = facet_match::suggest(&job.query, &job.sales, &job.payments)?;
@@ -70,7 +71,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             None => println!("unsat: executive approval required for all amounts >= 1000000 yen"),
         },
         _ => {
-            return Err("expected run, suggest, report, verify, check-table, decide, diff-table, diff-rule, confirm or book".into());
+            return Err("expected run, balances, suggest, report, verify, check-table, decide, diff-table, diff-rule, confirm or book".into());
         }
     }
     Ok(())

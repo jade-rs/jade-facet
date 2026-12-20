@@ -10,9 +10,10 @@ case "$law" in
     exec "${TENKEI:-tenkei}" conform "facet.$law" --trace "specs/${law}Test.itf.json" -- python3 "$script" "${CARGO_TARGET_DIR:-target}/debug/jade-facet" "$law"
     ;;
   settlement) driver=driver ;;
+  balances) driver=balances_driver ;;
   confirmation) driver=confirmation_driver ;;
   suggestions) driver=suggestions_driver ;;
-  *) echo "usage: $0 [settlement|suggestions|confirmation|decision|book|history|audit|checkpoint|rule_diff|table_diff]" >&2; exit 2 ;;
+  *) echo "usage: $0 [settlement|balances|suggestions|confirmation|decision|book|history|audit|checkpoint|rule_diff|table_diff]" >&2; exit 2 ;;
 esac
 cargo build --locked --example "$driver"
 "${TENKEI:-tenkei}" conform "facet.$law" --trace "specs/${law}Test.itf.json" -- "${CARGO_TARGET_DIR:-target}/debug/examples/$driver"

@@ -48,3 +48,6 @@ pub fn html(rows: &[Row]) -> String {
     out.push_str("</tbody></table></html>");
     out
 }
+
+mod statement;
+pub use statement::{COLUMNS, Line, statement};
