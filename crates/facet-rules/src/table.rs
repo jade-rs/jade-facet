@@ -25,6 +25,15 @@ pub struct Issue {
     pub rows: Vec<String>,
 }
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct TableChange {
+    pub matched: bool,
+    pub from_yen: u64,
+    pub through_yen: u64,
+    pub before: bool,
+    pub after: bool,
+}
+
 #[derive(Debug)]
 pub struct CompiledTable<'a> {
     by_match: [Vec<&'a Row>; 2],
@@ -34,6 +43,44 @@ impl CompiledTable<'_> {
     pub fn decide(&self, yen: u64, matched: bool) -> &Row {
         let rows = &self.by_match[matched as usize];
         rows[rows.partition_point(|row| row.through_yen < yen)]
+    }
+
+    /// Return maximal inclusive ranges where the executive approval decision changes.
+    pub fn changes(&self, proposed: &CompiledTable<'_>) -> Vec<TableChange> {
+        let mut changes: Vec<TableChange> = Vec::new();
+        for matched in [false, true] {
+            let mut current = self.by_match[matched as usize].as_slice();
+            let mut next = proposed.by_match[matched as usize].as_slice();
+            while let (Some(old), Some(new)) = (current.first(), next.first()) {
+                let through_yen = old.through_yen.min(new.through_yen);
+                if old.executive != new.executive {
+                    let from_yen = old.from_yen.max(new.from_yen);
+                    if let Some(last) = changes.last_mut()
+                        && last.matched == matched
+                        && last.before == old.executive
+                        && last.after == new.executive
+                        && last.through_yen.checked_add(1) == Some(from_yen)
+                    {
+                        last.through_yen = through_yen;
+                    } else {
+                        changes.push(TableChange {
+                            matched,
+                            from_yen,
+                            through_yen,
+                            before: old.executive,
+                            after: new.executive,
+                        });
+                    }
+                }
+                if old.through_yen == through_yen {
+                    current = &current[1..];
+                }
+                if new.through_yen == through_yen {
+                    next = &next[1..];
+                }
+            }
+        }
+        changes
     }
 }
 
@@ -134,6 +181,92 @@ mod tests {
             through_yen,
             rows: ids.iter().map(|id| id.to_string()).collect(),
         }
+    }
+
+    #[test]
+    fn ignores_renames_and_splits_with_the_same_decision() {
+        let current = Table {
+            rows: vec![row("all", 0, u64::MAX, None)],
+        };
+        let proposed = Table {
+            rows: vec![row("high", 10, u64::MAX, None), row("low", 0, 9, None)],
+        };
+        assert!(
+            current
+                .compile()
+                .unwrap()
+                .changes(&proposed.compile().unwrap())
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn merges_changes_across_splits_but_preserves_gaps_direction_and_match_state() {
+        let current = Table {
+            rows: vec![
+                row("low", 0, 4, None),
+                row("mid", 5, 9, None),
+                Row {
+                    executive: false,
+                    ..row("high", 10, u64::MAX, None)
+                },
+            ],
+        };
+        let proposed = Table {
+            rows: vec![
+                Row {
+                    executive: false,
+                    ..row("a", 0, 6, Some(false))
+                },
+                Row {
+                    executive: false,
+                    ..row("b", 7, 9, Some(false))
+                },
+                row("c", 10, 10, Some(false)),
+                Row {
+                    executive: false,
+                    ..row("d", 11, u64::MAX - 1, Some(false))
+                },
+                row("e", u64::MAX, u64::MAX, Some(false)),
+                row("f", 0, u64::MAX, Some(true)),
+            ],
+        };
+        assert_eq!(
+            current
+                .compile()
+                .unwrap()
+                .changes(&proposed.compile().unwrap()),
+            vec![
+                TableChange {
+                    matched: false,
+                    from_yen: 0,
+                    through_yen: 9,
+                    before: true,
+                    after: false
+                },
+                TableChange {
+                    matched: false,
+                    from_yen: 10,
+                    through_yen: 10,
+                    before: false,
+                    after: true
+                },
+                TableChange {
+                    matched: false,
+                    from_yen: u64::MAX,
+                    through_yen: u64::MAX,
+                    before: false,
+                    after: true
+                },
+                TableChange {
+                    matched: true,
+                    from_yen: 10,
+                    through_yen: u64::MAX,
+                    before: false,
+                    after: true
+                },
+            ]
+        );
     }
 
     #[test]
