@@ -1,5 +1,5 @@
 mod table;
-pub use table::{TableCheck, Violation, check_table};
+pub use table::{TableCheck, Violation, check_table, verify_table_changes};
 
 use facet_rules::{Change, Rule};
 use std::io::Write;
@@ -67,6 +67,10 @@ fn satisfiable(current: Rule, proposed: Rule, predicate: &str) -> Result<bool, S
 }
 
 fn solve(query: &str) -> Result<bool, String> {
+    interpret(&run_z3(query)?)
+}
+
+fn run_z3(query: &str) -> Result<String, String> {
     let mut child = Command::new("z3")
         .args(["-in", "-T:5"])
         .stdin(Stdio::piped())
@@ -86,7 +90,7 @@ fn solve(query: &str) -> Result<bool, String> {
             String::from_utf8_lossy(&output.stderr)
         ));
     }
-    interpret(&String::from_utf8_lossy(&output.stdout))
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 fn interpret(answer: &str) -> Result<bool, String> {
