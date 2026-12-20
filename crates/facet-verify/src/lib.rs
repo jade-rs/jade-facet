@@ -1,3 +1,6 @@
+mod table;
+pub use table::{TableCheck, Violation, check_table};
+
 use facet_rules::{Change, Rule};
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -60,6 +63,10 @@ fn satisfiable(current: Rule, proposed: Rule, predicate: &str) -> Result<bool, S
         current.executive_at,
         proposed.executive_at
     );
+    solve(&query)
+}
+
+fn solve(query: &str) -> Result<bool, String> {
     let mut child = Command::new("z3")
         .args(["-in", "-T:5"])
         .stdin(Stdio::piped())

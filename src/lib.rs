@@ -1,9 +1,10 @@
 pub mod book;
 pub mod rule_diff;
-use facet_match::{Ledger, Suggestion};
+use facet_match::{Ledger, Settlement, Suggestion};
 use facet_query::{Entry, Query};
 use facet_report::Row;
 use facet_rules::Rule;
+use facet_rules::table::Table;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -28,6 +29,14 @@ pub struct Job {
     pub rule: Rule,
 }
 
+#[derive(Serialize)]
+pub struct Decision {
+    #[serde(flatten)]
+    pub settlement: Settlement,
+    pub rule_id: String,
+    pub executive: bool,
+}
+
 impl Job {
     pub fn confirm(&self, choices: &[Choice]) -> Result<Confirmation, String> {
         let mut ledger = Ledger::new(&self.query, &self.sales, &self.payments)?;
@@ -42,9 +51,28 @@ impl Job {
         })
     }
 
-    pub fn run(&self) -> Result<Vec<Row>, String> {
+    fn settlements(&self) -> Result<Vec<Settlement>, String> {
         let groups = self.query.execute(&self.sales)?;
-        let settlements = facet_match::reconcile(&groups, &self.payments)?;
-        Ok(facet_report::decide(settlements, self.rule))
+        facet_match::reconcile(&groups, &self.payments)
+    }
+
+    pub fn decide(&self, table: &Table) -> Result<Vec<Decision>, String> {
+        let compiled = table.compile()?;
+        Ok(self
+            .settlements()?
+            .into_iter()
+            .map(|settlement| {
+                let rule = compiled.decide(settlement.due, settlement.matched);
+                Decision {
+                    settlement,
+                    rule_id: rule.id.clone(),
+                    executive: rule.executive,
+                }
+            })
+            .collect())
+    }
+
+    pub fn run(&self) -> Result<Vec<Row>, String> {
+        Ok(facet_report::decide(self.settlements()?, self.rule))
     }
 }

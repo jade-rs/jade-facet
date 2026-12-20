@@ -124,6 +124,34 @@ cargo run --locked -- book check target/audit-book target/reviewed.json
 
 実運用では、確認済みの `book.json` を台帳の編集者が変更できない場所に保管してください。比較用のコピーにも明細と操作者名が含まれます。両方を書き換えられた場合や、比較用のコピーを作る前に行われた変更は検出できません。
 
+## 売上額と照合結果で承認を判定する
+
+[承認決定表](examples/approval-table.json) は100万円未満で入金が一致した場合だけ役員承認を省略します。まず表全体を検査し、成功したら照合結果に適用します。
+
+```sh
+cargo run --locked -- check-table examples/approval-table.json &&
+  cargo run --locked -- decide examples/approval-table.json examples/settlement.json
+```
+
+出力には適用した行の `rule_id` と承認の要否を示す `executive` が含まれます。G1 は10万円で一致するので `ordinary`、G2 は入金が1円足りませんが、売上額が100万円なので `large` です。CSV を使う場合は `examples/settlement.json` を `examples/csv/config.json examples/csv/sales.csv examples/csv/payments.csv` に置き換えます。
+
+| 行 ID | 売上額 | 照合結果 | 役員承認 |
+| --- | --- | --- | --- |
+| ordinary | 0〜999,999円 | 一致 | 不要 |
+| discrepancy | 0〜999,999円 | 不一致 | 必要 |
+| large | 1,000,000円以上 | 両方 | 必要 |
+
+`rows` の各行に一意の `id`、両端を含む `from_yen` と `through_yen`、承認の要否 `executive` を指定します。`matched` は true が一致、false が不一致、省略または null は両方です。金額の上限は 18446744073709551615 円です。各金額と照合結果に対して、必ず1行だけが該当するようにします。同じ判定を返す行でも重複はエラーです。
+
+`check-table` は Z3 で全金額と両方の照合結果を検査します。問題があれば次の項目を JSON で出力し、終了コード1を返します。Z3 が利用できない場合や検査が完了しない場合も失敗します。
+
+- `issues` は抜けや重複のある金額区間です。`rows` が空なら抜け、複数の ID があれば重複です。
+- `violations` は100万円以上で承認不要とする行ごとに、該当する最小金額と照合結果の例を示します。
+
+`decide` は Rust だけで表全体の抜けと重複を検査し、問題があれば判定を出力しません。100万円以上の承認方針を検査するのは `check-table` です。`decide` は入力内の `rule` に代えて指定した決定表を使います。既存の `run`、台帳、`diff-rule` は引き続き単一しきい値を使います。
+
+Rust API では `facet_verify::check_table` と `Job::decide` を使います。同じ表を繰り返し評価する場合は `Table::compile` の結果を再利用できます。
+
 ## 承認ルールの変更で影響を受ける入金を調べる
 
 [変更案](examples/proposed-rule.json) に `{"executive_at":1000001}` と指定し、現行の100万円から100万1円へしきい値を上げる例です。比較には Z3 を使います。
@@ -177,6 +205,7 @@ export TENKEI=/path/to/tenkei/target/debug/tenkei
 ./scripts/conform.sh audit
 ./scripts/conform.sh checkpoint
 ./scripts/conform.sh rule_diff
+./scripts/conform.sh decision
 ```
 
 [候補探索の仕様](specs/suggestions.qnt) は売上3件の非空部分集合を列挙し、7ケースで候補の内容と順序を検査します。
@@ -191,6 +220,8 @@ export TENKEI=/path/to/tenkei/target/debug/tenkei
 
 [承認ルールの差分仕様](specs/rule_diff.qnt) は同一条件、1円の差、承認範囲の拡大、該当行がない場合、台帳の版ごとの影響を検査します。
 
+[決定表の仕様](specs/decision.qnt) は境界金額、照合結果、抜け、重複、承認方針への違反を検査し、適用された行 ID まで比較します。
+
 仕様を変更したら Quint で履歴を再生成し、期待値の差分を確認してから照合を再実行します。
 
 ```sh
@@ -202,6 +233,7 @@ quint test specs/history.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/audit.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/checkpoint.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/rule_diff.qnt --out-itf 'specs/{test}.itf.json'
+quint test specs/decision.qnt --out-itf 'specs/{test}.itf.json'
 ```
 
 この初版は照合キーを入力で指定します。グループをまたぐ探索、Excel や M 言語の取り込み、汎用決定表、PDF 出力は未対応です。

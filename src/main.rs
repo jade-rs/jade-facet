@@ -2,13 +2,34 @@ mod input;
 mod storage;
 use std::{env, process::ExitCode};
 
+const REQUIRED_AT: u64 = 1_000_000;
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
     let (mode, paths) = args.split_first().ok_or(
-        "usage: jade-facet book ... | jade-facet <run|suggest|report|verify|diff-rule RULE.json|confirm CHOICES.json> (JOB.json | CONFIG.json SALES.csv PAYMENTS.csv)",
+        "usage: jade-facet book ... | jade-facet check-table TABLE.json | jade-facet <run|suggest|report|verify|decide TABLE.json|diff-rule RULE.json|confirm CHOICES.json> (JOB.json | CONFIG.json SALES.csv PAYMENTS.csv)",
     )?;
     if mode == "book" {
         println!("{}", storage::run(paths)?);
+        return Ok(());
+    }
+    if mode == "check-table" {
+        let [table] = paths else {
+            return Err("expected TABLE.json".into());
+        };
+        let check = facet_verify::check_table(&input::json(table)?, REQUIRED_AT)?;
+        println!("{}", serde_json::to_string_pretty(&check)?);
+        if !check.passed() {
+            return Err("approval table failed validation".into());
+        }
+        return Ok(());
+    }
+    if mode == "decide" {
+        let (table, inputs) = paths
+            .split_first()
+            .ok_or("expected TABLE.json and job input")?;
+        let rows = input::load(inputs)?.decide(&input::json(table)?)?;
+        println!("{}", serde_json::to_string_pretty(&rows)?);
         return Ok(());
     }
     if mode == "diff-rule" {
@@ -36,12 +57,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", serde_json::to_string_pretty(&suggestions)?);
         }
         "report" => println!("{}", facet_report::html(&job.run()?)),
-        "verify" => match facet_verify::counterexample(job.rule, 1_000_000)? {
+        "verify" => match facet_verify::counterexample(job.rule, REQUIRED_AT)? {
             Some(yen) => return Err(format!("missing executive approval at {yen} yen").into()),
             None => println!("unsat: executive approval required for all amounts >= 1000000 yen"),
         },
         _ => {
-            return Err("expected run, suggest, report, verify, diff-rule, confirm or book".into());
+            return Err("expected run, suggest, report, verify, check-table, decide, diff-rule, confirm or book".into());
         }
     }
     Ok(())
