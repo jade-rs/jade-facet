@@ -1,0 +1,13 @@
+[package]
+name = "facet-formats"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+calamine = "0.40"
+csv = "1.4"
+rusqlite = { version = "0.43", features = ["bundled", "serialize", "limits"] }
+rust_xlsxwriter = "0.106"
+serde = { version = "1", features = ["derive"] }
+zip = { version = "9.1", default-features = false, features = ["deflate"] }
