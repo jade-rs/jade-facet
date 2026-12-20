@@ -9,12 +9,7 @@ use facet_rules::Rule;
 use facet_rules::table::Table;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Choice {
-    pub payment: String,
-    pub sales: Vec<String>,
-}
+pub use facet_verify::Allocation as Choice;
 
 #[derive(Serialize)]
 pub struct Confirmation {

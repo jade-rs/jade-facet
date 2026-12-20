@@ -4,6 +4,7 @@ import {
   historical, revision, commit, saveJSON
 } from './common.js'
 import { dataPage, dataActions, dataChange, resetData } from './data.js'
+import { allocationActions, inspectAllocation } from './allocation.js'
 import { reportActions, reportPage, resetReport } from './report.js'
 import { rulesPage, ruleActions, ruleChange, resetRules } from './rules.js'
 
@@ -110,7 +111,7 @@ function matchPage() {
   const summary = (label,value,tone,glyph,extra='')=>`<div class="metric">
     <span class="metric-icon ${tone}">${icon(glyph,19)}</span>
     <div><div class="caption">${label}</div><strong>${value}</strong>${extra}</div></div>`
-  return `${heading('入金照合','入金ごとに売上の組み合わせを選び、消込を確定します。',button('bulk','一括確定を確認','done','primary',historical()||!unique().length?'disabled':''))}
+  return `${heading('入金照合','入金ごとに売上の組み合わせを選び、消込を確定します。',button('inspect-allocation','割当を検証','shield')+button('bulk','一括確定','done','primary',historical()||!unique().length?'disabled':''))}
     <div class="metrics">
       ${summary('入金総額',yen(total(rows,'yen')),'neutral','inbox',`<small>${count} 件</small>`)}
       ${summary('候補あり',ready,'blue','link','<small>件</small>')}
@@ -267,7 +268,7 @@ function archivePage(){
       ${button('recover','バックアップを開く','upload')}
       <div class="rule"></div><h3>入力データ・変換手順</h3>
       <p class="muted">台帳のバックアップに変換前の表は含みません。手順を再利用する場合は、元の表と一緒に別途保存します。</p>
-      <div class="actions">${button('job','入力 JSON','download') }${button('recipe-save','元の表と変換手順','download')}</div>
+      <div class="actions">${button('save-choices','確定内容 JSON','download')+button('job','入力 JSON','download') }${button('recipe-save','元の表と変換手順','download')}</div>
     </section></div>`
 }
 function help(){
@@ -281,7 +282,8 @@ function help(){
 }
 
 const actions={
-  ...dataActions, ...ruleActions,
+  ...dataActions, ...ruleActions, ...allocationActions,
+  'inspect-allocation':()=>{const payment=selectedPayment();inspectAllocation(payment,payment?.options[candidate])},
   close, help, dismiss:()=>{$('#toast').hidden=true},
   menu:()=>document.body.classList.toggle('menu-open'),
   actor:()=>modal('操作者を設定',field('履歴に記録する名前',`<input name="actor" value="${esc(s.actor)}" maxlength="80" placeholder="例　田中" autofocus>`)+

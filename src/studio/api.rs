@@ -59,6 +59,10 @@ enum Request {
         actor: Option<String>,
         change: Change,
     },
+    Allocations {
+        id: String,
+        choices: Vec<Choice>,
+    },
     Verify {
         table: Table,
     },
@@ -214,6 +218,21 @@ pub(super) fn handle(root: &Path, body: &[u8]) -> Result<Response> {
             };
             let result = storage::commit(&directory(root, &id)?, revision, update, actor)?;
             json(&json!({"revision":result.revision}))
+        }
+        Request::Allocations { id, choices } => {
+            if choices.len() > 10_000
+                || choices.iter().map(|r| r.sales.len()).sum::<usize>() > 30_000
+            {
+                return Err("一度に検証できる割当は入金10,000件・売上30,000件までです".into());
+            }
+            let book: Book = read(&directory(root, &id)?, "book.json")?;
+            let job = book.job();
+            json(&facet_verify::check_allocations(
+                &job.query,
+                &job.sales,
+                &job.payments,
+                &choices,
+            )?)
         }
         Request::Verify { table } => {
             check_table_size(&table)?;

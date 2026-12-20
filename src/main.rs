@@ -62,6 +62,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         println!("{}", serde_json::to_string_pretty(&diff)?);
         return Ok(());
     }
+    if mode == "check-allocations" {
+        let (selections, inputs) = paths
+            .split_first()
+            .ok_or("expected CHOICES.json and job input")?;
+        let choices: Vec<jade_facet::Choice> = input::json(selections)?;
+        let job = input::load(inputs)?;
+        let result =
+            facet_verify::check_allocations(&job.query, &job.sales, &job.payments, &choices)?;
+        println!("{}", serde_json::to_string_pretty(&result)?);
+        if !result.issues.is_empty() {
+            return Err("invalid payment allocations".into());
+        }
+        return Ok(());
+    }
     if mode == "confirm" {
         let (selections, inputs) = paths
             .split_first()

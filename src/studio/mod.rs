@@ -148,6 +148,7 @@ async fn asset(uri: Uri) -> Response {
             include_str!("../../web/style.css"),
         ),
         "/icon.svg" => ("image/svg+xml", include_str!("../../web/icon.svg")),
+        "/allocation.js" => ("text/javascript", include_str!("../../web/allocation.js")),
         "/app.js" => ("text/javascript", include_str!("../../web/app.js")),
         "/common.js" => ("text/javascript", include_str!("../../web/common.js")),
         "/data.js" => ("text/javascript", include_str!("../../web/data.js")),

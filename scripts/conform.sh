@@ -20,7 +20,7 @@ case "$law" in
     cargo build --quiet --locked --bin jade-facet
     set -- python3 "$script" "$target/jade-facet" "$law"
     ;;
-  settlement|balances|transform|confirmation|suggestions|layout)
+  settlement|balances|transform|confirmation|suggestions|layout|allocation)
     case "$law" in
       settlement) driver=driver ;;
       transform) driver=query_driver ;;

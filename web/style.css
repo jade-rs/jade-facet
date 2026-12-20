@@ -352,3 +352,5 @@ dialog::backdrop {background:#162d3757;backdrop-filter:blur(2px)}
 .columns {margin-bottom:14px}
 .layout-column {border-bottom:1px solid #edf2f3;padding:3px 0;font-size:13px}
 .layout-column label {cursor:pointer}
+#allocation-inputs:not(:empty),.allocation-actions,#allocation-result:not(:empty) {margin-top:15px}
+#allocation-result h3 {margin-top:14px}
