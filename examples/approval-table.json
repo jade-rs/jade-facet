@@ -1,0 +1,7 @@
+{
+  "rows": [
+    {"id":"ordinary","from_yen":0,"through_yen":999999,"matched":true,"executive":false},
+    {"id":"discrepancy","from_yen":0,"through_yen":999999,"matched":false,"executive":true},
+    {"id":"large","from_yen":1000000,"through_yen":18446744073709551615,"executive":true}
+  ]
+}
