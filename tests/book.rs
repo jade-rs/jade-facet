@@ -103,7 +103,12 @@ fn restore_preserves_history_and_never_reuses_a_revision() {
     restored["revision"] = json!(1);
     assert_eq!(restored, first);
     assert_eq!(run("show", &["2"]), second);
-    let log = run("history", &[]);
+    let mut log = run("history", &[]);
+    for entry in log["entries"].as_array_mut().unwrap() {
+        let audit = entry.as_object_mut().unwrap().remove("audit").unwrap();
+        assert_eq!(audit["actor"], Value::Null);
+        assert!(audit["recorded_at_ms"].as_u64().unwrap() > 0);
+    }
     assert_eq!(log["base_revision"], 0);
     assert_eq!(
         log["entries"][2],

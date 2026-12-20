@@ -2,7 +2,33 @@ use crate::{Choice, Confirmation, Job};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Audit {
+    pub actor: Option<String>,
+    pub recorded_at_ms: u64,
+}
+
+impl Audit {
+    fn validate(&self) -> Result<(), String> {
+        if self
+            .actor
+            .as_ref()
+            .is_some_and(|name| name.trim().is_empty() || name.chars().any(char::is_control))
+        {
+            return Err("actor must be nonblank and contain no control characters".into());
+        }
+        Ok(())
+    }
+}
+
+pub enum Update<'a> {
+    Confirm(&'a [Choice]),
+    Cancel(&'a str),
+    Restore(u64),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Operation {
     Confirm,
@@ -10,12 +36,14 @@ pub enum Operation {
     Restore { source_revision: u64 },
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Change {
     revision: u64,
     operation: Operation,
     previous: Vec<Choice>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audit: Option<Audit>,
 }
 
 #[derive(Serialize)]
@@ -30,6 +58,8 @@ pub struct Entry<'a> {
     #[serde(flatten)]
     pub operation: Operation,
     pub choices: &'a [Choice],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audit: Option<&'a Audit>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -120,6 +150,9 @@ impl Book {
                 continue;
             }
             let change = &self.history[(revision - base_revision - 1) as usize];
+            if let Some(audit) = &change.audit {
+                audit.validate()?;
+            }
             let valid = match change.operation {
                 Operation::Confirm => choices.len() > previous.len() && includes(choices, previous),
                 Operation::Cancel => {
@@ -137,6 +170,7 @@ impl Book {
             entries.push(Entry {
                 revision,
                 operation: change.operation,
+                audit: change.audit.as_ref(),
                 choices,
             });
             previous = choices;
@@ -148,48 +182,55 @@ impl Book {
     }
 
     pub fn restore(&mut self, expected: u64, target: u64) -> Result<View, String> {
-        self.validate_current(expected)?;
-        let next = self.snapshot(target)?.to_vec();
-        self.apply(
-            next,
-            Operation::Restore {
-                source_revision: target,
-            },
-        )
+        self.update(expected, Update::Restore(target), None)
     }
 
     pub fn confirm(&mut self, expected: u64, choices: &[Choice]) -> Result<View, String> {
-        self.validate_current(expected)?;
-        if choices.is_empty() {
-            return Err("expected at least one choice".into());
-        }
-        let mut next = self.choices.clone();
-        next.extend_from_slice(choices);
-        self.apply(next, Operation::Confirm)
+        self.update(expected, Update::Confirm(choices), None)
     }
 
     pub fn cancel(&mut self, expected: u64, payment: &str) -> Result<View, String> {
-        self.validate_current(expected)?;
-        let mut next = self.choices.clone();
-        next.retain(|choice| choice.payment != payment);
-        if next.len() == self.choices.len() {
-            return Err(format!("payment {payment} is not confirmed"));
-        }
-        self.apply(next, Operation::Cancel)
+        self.update(expected, Update::Cancel(payment), None)
     }
 
-    fn validate_current(&self, expected: u64) -> Result<(), String> {
+    pub fn update(
+        &mut self,
+        expected: u64,
+        update: Update<'_>,
+        audit: Option<Audit>,
+    ) -> Result<View, String> {
         if expected != self.revision {
             return Err(format!(
                 "expected revision {expected}, current revision is {}",
                 self.revision
             ));
         }
+        if let Some(record) = &audit {
+            record.validate()?;
+        }
         self.history()?;
-        Ok(())
-    }
-
-    fn apply(&mut self, next: Vec<Choice>, operation: Operation) -> Result<View, String> {
+        let (next, operation) = match update {
+            Update::Confirm(choices) => {
+                if choices.is_empty() {
+                    return Err("expected at least one choice".into());
+                }
+                let mut next = self.choices.clone();
+                next.extend_from_slice(choices);
+                (next, Operation::Confirm)
+            }
+            Update::Cancel(payment) => {
+                let mut next = self.choices.clone();
+                next.retain(|choice| choice.payment != payment);
+                if next.len() == self.choices.len() {
+                    return Err(format!("payment {payment} is not confirmed"));
+                }
+                (next, Operation::Cancel)
+            }
+            Update::Restore(source_revision) => (
+                self.snapshot(source_revision)?.to_vec(),
+                Operation::Restore { source_revision },
+            ),
+        };
         let state = self.job.confirm(&next)?;
         let choices: Vec<_> = state
             .confirmed
@@ -204,6 +245,7 @@ impl Book {
             self.history.push(Change {
                 revision,
                 operation,
+                audit,
                 previous: std::mem::replace(&mut self.choices, choices),
             });
             self.revision = revision;
@@ -346,6 +388,66 @@ mod tests {
             assert!(invalid.view().is_err());
             assert!(invalid.confirm(2, &choices).is_err());
             assert_eq!(serde_json::to_value(&invalid).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn audit_tracks_changes_only_and_preserves_legacy_entries() {
+        let (mut book, choices) = fixture();
+        book.confirm(0, &choices).unwrap();
+        let legacy = serde_json::to_value(&book).unwrap();
+        assert!(legacy["history"][0].get("audit").is_none());
+        let mut book: Book = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&book).unwrap(), legacy);
+        let audit = |actor: Option<&str>, recorded_at_ms| {
+            Some(Audit {
+                actor: actor.map(str::to_owned),
+                recorded_at_ms,
+            })
+        };
+        book.update(1, Update::Cancel("B01"), audit(Some("A"), 123))
+            .unwrap();
+        book.update(2, Update::Restore(1), audit(None, 456))
+            .unwrap();
+        let saved = serde_json::to_vec(&book).unwrap();
+        let mut book: Book = serde_json::from_slice(&saved).unwrap();
+        book.update(3, Update::Confirm(&choices), audit(Some("B"), 789))
+            .unwrap();
+        assert!(
+            book.update(2, Update::Cancel("B02"), audit(Some("B"), 888))
+                .is_err()
+        );
+        assert_eq!(serde_json::to_vec(&book).unwrap(), saved);
+        let log = serde_json::to_value(book.history().unwrap()).unwrap();
+        assert!(log["entries"][0].get("audit").is_none());
+        assert_eq!(
+            log["entries"][1]["audit"],
+            serde_json::json!({"actor":"A","recorded_at_ms":123})
+        );
+        assert_eq!(
+            log["entries"][2]["audit"],
+            serde_json::json!({"actor":null,"recorded_at_ms":456})
+        );
+    }
+
+    #[test]
+    fn invalid_actors_cannot_enter_or_extend_history() {
+        let (mut book, choices) = fixture();
+        book.confirm(0, &choices).unwrap();
+        for name in ["", "　 ", "a\nb", "abc\0"] {
+            let audit = Audit {
+                actor: Some(name.into()),
+                recorded_at_ms: 100,
+            };
+            assert!(
+                book.update(1, Update::Cancel("B01"), Some(audit.clone()))
+                    .is_err()
+            );
+            let mut saved = serde_json::to_value(&book).unwrap();
+            saved["history"][0]["audit"] = serde_json::json!(audit);
+            let mut invalid: Book = serde_json::from_value(saved).unwrap();
+            assert!(invalid.history().is_err());
+            assert!(invalid.cancel(1, "B01").is_err());
         }
     }
 }

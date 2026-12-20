@@ -1,14 +1,18 @@
 use crate::input;
-use jade_facet::{Choice, book::Book};
+use jade_facet::{
+    Choice,
+    book::{Audit, Book, Update},
+};
 use serde_json::to_string_pretty;
 use std::{
     error::Error,
     fs::{self, File},
     path::Path,
+    time::SystemTime,
 };
 use tempfile::NamedTempFile;
 
-const USAGE: &str = "book init DIR JOB.json | book init DIR CONFIG.json SALES.csv PAYMENTS.csv | book show DIR [REV] | book history DIR | book restore DIR REV TARGET | book confirm DIR REV CHOICES.json | book cancel DIR REV PAYMENT";
+const USAGE: &str = "book init DIR JOB.json | book init DIR CONFIG.json SALES.csv PAYMENTS.csv | book show DIR [REV] | book history DIR | book restore DIR REV TARGET [--actor NAME] | book confirm DIR REV CHOICES.json [--actor NAME] | book cancel DIR REV PAYMENT [--actor NAME]";
 
 pub fn run(args: &[String]) -> Result<String, Box<dyn Error>> {
     let [action, directory, params @ ..] = args else {
@@ -32,8 +36,20 @@ pub fn run(args: &[String]) -> Result<String, Box<dyn Error>> {
             _ => return Err(USAGE.into()),
         });
     }
-    let [revision, value] = params else {
-        return Err(USAGE.into());
+    let (revision, value, actor) = match params {
+        [revision, value] => (revision, value, None),
+        [revision, value, flag, name] if flag == "--actor" => (revision, value, Some(name.clone())),
+        _ => return Err(USAGE.into()),
+    };
+    let choices: Vec<Choice>;
+    let update = match action.as_str() {
+        "confirm" => {
+            choices = input::json(value)?;
+            Update::Confirm(&choices)
+        }
+        "restore" => Update::Restore(value.parse()?),
+        "cancel" => Update::Cancel(value),
+        _ => return Err(USAGE.into()),
     };
     let expected = revision.parse()?;
     let lock = File::options()
@@ -43,15 +59,14 @@ pub fn run(args: &[String]) -> Result<String, Box<dyn Error>> {
         .open(dir.join("book.lock"))?;
     lock.lock()?;
     let mut book: Book = serde_json::from_reader(File::open(path)?)?;
-    let view = match action.as_str() {
-        "confirm" => {
-            let choices: Vec<Choice> = input::json(value)?;
-            book.confirm(expected, &choices)?
-        }
-        "restore" => book.restore(expected, value.parse()?)?,
-        "cancel" => book.cancel(expected, value)?,
-        _ => return Err(USAGE.into()),
+    let audit = Audit {
+        actor,
+        recorded_at_ms: SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)?
+            .as_millis()
+            .try_into()?,
     };
+    let view = book.update(expected, update, Some(audit))?;
     if view.revision != expected {
         save(dir, &book, false)?;
     }
