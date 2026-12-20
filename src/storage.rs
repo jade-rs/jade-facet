@@ -1,7 +1,7 @@
 use crate::input;
 use jade_facet::{
     Choice,
-    book::{Audit, Book, Update},
+    book::{Audit, Book, Update, View},
 };
 use serde_json::to_string_pretty;
 use std::{
@@ -76,14 +76,27 @@ pub fn run(args: &[String]) -> Result<String, Box<dyn Error>> {
         "cancel" => Update::Cancel(value),
         _ => return Err(USAGE.into()),
     };
-    let expected = revision.parse()?;
+    Ok(to_string_pretty(&commit(
+        dir,
+        revision.parse()?,
+        update,
+        actor,
+    )?)?)
+}
+
+pub(crate) fn commit(
+    dir: &Path,
+    expected: u64,
+    update: Update<'_>,
+    actor: Option<String>,
+) -> Result<View, Box<dyn Error>> {
     let lock = File::options()
         .create(true)
         .truncate(false)
         .write(true)
         .open(dir.join("book.lock"))?;
     lock.lock()?;
-    let mut book: Book = serde_json::from_reader(File::open(path)?)?;
+    let mut book: Book = serde_json::from_reader(File::open(dir.join("book.json"))?)?;
     let audit = Audit {
         actor,
         recorded_at_ms: SystemTime::now()
@@ -95,7 +108,7 @@ pub fn run(args: &[String]) -> Result<String, Box<dyn Error>> {
     if view.revision != expected {
         save(dir, &book, false)?;
     }
-    Ok(to_string_pretty(&view)?)
+    Ok(view)
 }
 
 pub(crate) fn save(dir: &Path, book: &Book, initial: bool) -> Result<(), Box<dyn Error>> {

@@ -2,7 +2,7 @@ mod input;
 mod storage;
 use std::{env, process::ExitCode};
 
-const REQUIRED_AT: u64 = 1_000_000;
+use jade_facet::book::REQUIRED_AT;
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
