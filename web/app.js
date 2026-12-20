@@ -268,7 +268,7 @@ function archivePage(){
       ${button('recover','バックアップを開く','upload')}
       <div class="rule"></div><h3>入力データ・変換手順</h3>
       <p class="muted">台帳のバックアップに変換前の表は含みません。手順を再利用する場合は、元の表と一緒に別途保存します。</p>
-      <div class="actions">${button('save-choices','確定内容 JSON','download')+button('job','入力 JSON','download') }${button('recipe-save','元の表と変換手順','download')}</div>
+      <div class="actions">${button('save-choices','確定内容 JSON','download')+button('job','入力 JSON','download') }${button('input-workbook','入力 Excel','download')}${button('recipe-save','元の表と変換手順','download')}</div>
     </section></div>`
 }
 function help(){
@@ -331,6 +331,7 @@ const actions={
   },
   backup:()=>download('backup',{id:s.book.id},s.book.name+'_book.json'),
   job:()=>saveJSON(s.book.job,s.book.name+'_job.json'),
+  'input-workbook':()=>download('input_workbook',{id:s.book.id},s.book.name+'_inputs.xlsx'),
   'recipe-save':()=>download('recipe',{id:s.book.id},s.book.name+'_recipe.json'),
   recover:()=>modal('バックアップを開く',field('新しい台帳名','<input required name="name" maxlength="80" value="復元した台帳">')+
     field('台帳ファイル','<input type="file" name="book" accept=".json" required>'),'開く',async form=>{

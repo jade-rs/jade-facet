@@ -50,6 +50,9 @@ enum Request {
     Backup {
         id: String,
     },
+    InputWorkbook {
+        id: String,
+    },
     Check {
         id: String,
         book: Book,
@@ -199,6 +202,19 @@ pub(super) fn handle(root: &Path, body: &[u8]) -> Result<Response> {
             let book: Book = read(&directory(root, &id)?, "book.json")?;
             book.history()?;
             json(&book)
+        }
+        Request::InputWorkbook { id } => {
+            let book: Book = read(&directory(root, &id)?, "book.json")?;
+            let sheets = Recipe::from_job(book.job())
+                .sources
+                .into_iter()
+                .map(|(name, grid)| Sheet {
+                    name,
+                    columns: grid.columns,
+                    rows: grid.rows,
+                })
+                .collect::<Vec<_>>();
+            workbook(&sheets)
         }
         Request::Check { id, book } => {
             workspace::validate_job(book.job())?;
@@ -368,10 +384,14 @@ fn download(sheet: Sheet, format: Format) -> Result<Response> {
             "text/csv; charset=utf-8",
             facet_formats::csv(&sheet)?,
         )),
-        Format::Xlsx => Ok(content(
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            facet_formats::xlsx(&[sheet])?,
-        )),
+        Format::Xlsx => workbook(&[sheet]),
         Format::Html | Format::Preview => Err("変換結果はCSVまたはExcelで保存してください".into()),
     }
+}
+
+fn workbook(sheets: &[Sheet]) -> Result<Response> {
+    Ok(content(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        facet_formats::xlsx(sheets)?,
+    ))
 }

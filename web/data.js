@@ -30,7 +30,7 @@ const mapping = (source='',names=[])=>({
   plan:{source,steps:[]},
   id:names.find(n=>/^(id|売上id|入金id|伝票番号)$/i.test(n))||names[0]||'',
   group:names.find(n=>/^(group|取引先|グループ|得意先|会社名)$/i.test(n))||names[1]||'',
-  yen:names.find(n=>/^(yen|金額|売上額|入金額|amount)(（円）)?$/i.test(n))||names[2]||''
+  yen:names.find(n=>/^(yen|金額|売上額|入金額|請求額|amount)(（円）|\(円\))?$/i.test(n))||names[2]||''
 })
 function chooseSource(key,source){
   const table=work.sources[source]
@@ -178,10 +178,16 @@ function addTables(sheets,replace=false){
     if(sheet.handle) handles.set(key,{handle:sheet.handle,name:sheet.name})
     added.push(key)
   }
-  if(!replace) {
-    chooseSource(side,added[0])
+  if(!replace && !work[side].plan.source) {
     const other=side==='sales'?'payments':'sales'
-    if(!work[other].plan.source&&added[1]) chooseSource(other,added[1])
+    const patterns={sales:/^(sales?|売上(?:一覧|明細)?)$/i,payments:/^(payments?|入金(?:一覧|明細)?)$/i}
+    const find=key=>added.find((_,i)=>patterns[key].test(sheets[i].name.trim()))
+    const current=find(side) || added.find(key=>key!==find(other)) || added[0]
+    chooseSource(side,current)
+    const second=find(other)||added.find(key=>key!==current)
+    if(!work[other].plan.source&&second&&second!==current) chooseSource(other,second)
+  } else if(!replace) {
+    notify(added.join('、')+' を追加しました。「使用する表」や結合の相手に選べます。')
   }
   return refresh()
 }
@@ -347,8 +353,11 @@ export const dataActions={
 }
 export function dataChange(el){
   if(el.id==='source-name'){
-    chooseSource(side,el.value)
-    return refresh()
+    const source=el.value
+    const change=()=>{chooseSource(side,source);return refresh()}
+    if(!work[side].plan.steps.length) return change()
+    el.value=work[side].plan.source
+    modal('使用する表を変更', '<p>'+sides[side]+'の変換手順をクリアし、列の指定もやり直します。現在の手順でデータだけを更新するには「差し替え」を使ってください。</p>', '表を変更', change)
   }
   if(el.dataset.mapping){
     work[side][el.dataset.mapping]=el.value
