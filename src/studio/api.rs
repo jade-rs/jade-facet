@@ -28,6 +28,7 @@ enum Request {
     Recipe {
         id: String,
     },
+    ExampleRecipe,
     FromJob {
         job: Job,
     },
@@ -172,6 +173,9 @@ pub(super) fn handle(root: &Path, body: &[u8]) -> Result<Response> {
                 json(&Recipe::from_job(read::<Book>(&dir, "book.json")?.job()))
             }
         }
+        Request::ExampleRecipe => json(&serde_json::from_str::<Recipe>(include_str!(
+            "../../examples/recipe.json"
+        ))?),
         Request::FromJob { job } => json(&Recipe::from_job(&job)),
         Request::Transform { sources, plan } => json(&plan.execute(&sources)?),
         Request::Preview { recipe } => {

@@ -296,6 +296,7 @@ dialog::backdrop {background:#162d3757;backdrop-filter:blur(2px)}
 .editor {display:grid;grid-template-columns:270px minmax(0,1fr);border-top:1px solid var(--border)}
 .flow {padding:20px;background:#f9fbfc;border-right:1px solid var(--border);min-width:0}
 .flow h3 {margin-bottom:14px}
+.steps {max-height:320px;overflow:auto}
 .flow .btn.wide {margin-top:10px;min-height:34px;font-size:12.5px}
 .source-tools {margin-top:10px}
 .step {background:white;border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:8px;display:grid;grid-template-columns:24px minmax(0,1fr);gap:5px}

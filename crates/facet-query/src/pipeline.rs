@@ -39,6 +39,9 @@ pub enum Step {
     Trim {
         column: String,
     },
+    NormalizeYen {
+        column: String,
+    },
     Add {
         name: String,
         value: String,
@@ -248,6 +251,14 @@ impl Step {
                     row[i] = row[i].trim().to_owned();
                 }
             }
+            Self::NormalizeYen { column } => {
+                let i = grid.index(column)?;
+                for (n, row) in grid.rows.iter_mut().enumerate() {
+                    row[i] = yen_digits(&row[i]).ok_or_else(|| {
+                        format!("{}行目の「{column}」を整数の円額に変換できません", n + 2)
+                    })?;
+                }
+            }
             Self::Add { name, value } => {
                 grid.columns.push(name.clone());
                 check_names(&grid.columns)?;
@@ -333,6 +344,39 @@ impl Step {
         }
         Ok(grid)
     }
+}
+
+fn yen_digits(cell: &str) -> Option<String> {
+    let value: String = cell
+        .trim()
+        .chars()
+        .map(|c| match c {
+            '０'..='９' => (b'0' + (c as u32 - '０' as u32) as u8) as char,
+            '，' => ',',
+            '￥' => '¥',
+            '－' => '-',
+            _ => c,
+        })
+        .collect();
+    let signed = value.strip_suffix('円').unwrap_or(&value).trim_end();
+    let negative = signed.starts_with('-');
+    let number = signed.strip_prefix('-').unwrap_or(signed);
+    let number = number.strip_prefix('¥').unwrap_or(number).trim_start();
+    if !number.bytes().all(|c| c.is_ascii_digit() || c == b',') {
+        return None;
+    }
+    if number.contains(',') {
+        let mut groups = number.split(',');
+        if !(1..=3).contains(&groups.next()?.len()) || groups.any(|g| g.len() != 3) {
+            return None;
+        }
+    }
+    let n = number.replace(',', "").parse::<u64>().ok()?;
+    Some(if negative {
+        (-i128::from(n)).to_string()
+    } else {
+        n.to_string()
+    })
 }
 
 fn integer(cell: &str, column: &str, row: usize) -> Result<i64, String> {

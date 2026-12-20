@@ -59,7 +59,9 @@ def create(url):
 def recipe(commands, directory):
     observations = []
     with server(directory) as url:
-        sample = json.loads(Path("examples/recipe.json").read_text())
+        sample = api(url, "example_recipe")
+        if sample != json.loads(Path("examples/recipe.json").read_text()):
+            raise ValueError("embedded recipe differs from examples/recipe.json")
         saved = api(url, "home")["books"]
         for command in commands:
             sample["sources"]["売上一覧"]["rows"][0][2] = command["amount"]

@@ -218,3 +218,44 @@ fn bounds_cartesian_joins_sparse_pivots_and_repeated_text() {
         .is_err()
     );
 }
+
+#[test]
+fn converts_only_well_formed_yen_and_preserves_identifiers() {
+    use facet_query::pipeline::{Grid, Plan, Step};
+    let plan = Plan {
+        source: "s".into(),
+        steps: vec![Step::NormalizeYen {
+            column: "金額".into(),
+        }],
+    };
+    let normalize = |amount: &str| {
+        let grid = Grid {
+            columns: vec!["id".into(), "金額".into()],
+            rows: vec![vec!["０１".into(), amount.into()]],
+        };
+        plan.execute(&std::collections::BTreeMap::from([("s".into(), grid)]))
+    };
+    for (amount, expected) in [
+        ("　￥１，０００　", "1000"),
+        ("-2,300円", "-2300"),
+        ("0", "0"),
+        ("18446744073709551615", "18446744073709551615"),
+    ] {
+        assert_eq!(normalize(amount).unwrap().rows[0], ["０１", expected]);
+    }
+    for amount in [
+        "",
+        "円",
+        ",123",
+        "1,0,00",
+        "12,3456",
+        "1.00",
+        "＋１",
+        "¥¥1",
+        "1 2",
+        "1234,567",
+        "18446744073709551616",
+    ] {
+        assert!(normalize(amount).is_err(), "{amount}");
+    }
+}

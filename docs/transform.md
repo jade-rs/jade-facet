@@ -1,5 +1,7 @@
 # 表の変換
 
+Studio の「データ準備」で「変換例を試す」を選ぶと、[4つの表と12の変換手順](../examples/recipe.json)を読み込めます。各手順の虫眼鏡で、その時点の結果を確認できます。手順4では店舗 `01` の商品代 60,000 円と作業費 40,000 円が別々の列に並びます。手順7で合計は 100,000 円になります。台帳を作成すると、入金 `B01` は候補が1件、`B02` は1円不足になります。
+
 [変換手順](../examples/transform.json)を[入力表](../examples/sources.json)に適用すると、店舗別の合計金額と都市名を取得できます。
 
 ```sh
@@ -34,6 +36,7 @@ Rust では `facet_query::pipeline::Plan::execute` に `&BTreeMap<String, Grid>`
 | `select` | `columns` | 配列で指定した列だけを指定順に残します。 |
 | `rename` | `column`, `name` | 指定列を `name` に改名します。 |
 | `trim` | `column` | 指定列の各セルの前後から Unicode の空白を除きます。 |
+| `normalize_yen` | `column` | `¥60,000`、`￥１，０００，０００`、`240,000円` などを半角の整数に変換します。小数、3桁ごとの区切りが不正な値、範囲外の値はエラーになります。 |
 | `add` | `name`, `value` | 末尾に列を追加し、すべての行に同じ文字列を設定します。 |
 | `filter` | `column`, `comparison`, `value` | 指定列の値が比較条件を満たす行を残します。 |
 | `join` | `source`, `left`, `right` | 左の `left` 列と右の `right` 列で左外部結合します。右のキー以外の列を元の名前で末尾に追加します。 |

@@ -11,6 +11,7 @@ const ops = {
   select:['列を選択','columns'],
   rename:['列名を変更','column','name'],
   trim:['前後の空白を削除','column'],
+  normalize_yen:['円表記を整数に変換','column'],
   add:['固定値の列を追加','name','value'],
   append:['表を縦に追加','source'],
   join:['左外部結合','source','left','right'],
@@ -62,7 +63,11 @@ async function refresh(){
       error=e.message
     }
   }
-  if(s.page==='data') s.render()
+  if(s.page==='data'){
+    const top=$('.steps')?.scrollTop||0
+    s.render()
+    $('.steps').scrollTop=top
+  }
 }
 async function loadRecipe(){
   const token=++generation
@@ -86,7 +91,8 @@ function steps(){
       k==='comparison'?comparisons[v]:k==='descending'?(v?'降順':'昇順'):String(v)).join(' ・ ')
     return `<div class="step"><span class="number">${i+1}</span>
       <button class="step-name" data-index="${i}" data-action="edit-step"><b>${ops[step.op][0]}</b><span>${esc(description)}</span></button>
-      <div class="row">${tool('up-step','手順を上へ','up',`data-index="${i}" ${i===0?'disabled':''}`)}
+      <div class="row">${tool('show-step','手順 '+(i+1)+' の結果','search',`data-index="${i}"`)}
+      ${tool('up-step','手順を上へ','up',`data-index="${i}" ${i===0?'disabled':''}`)}
       ${tool('down-step','手順を下へ','down',`data-index="${i}" ${i===work[side].plan.steps.length-1?'disabled':''}`)}
       ${tool('remove-step','手順を削除','x',`data-index="${i}"`)}</div></div>`
   }).join('')
@@ -110,7 +116,7 @@ function prepare(){
           ${handles.has(plan.source)?button('reload-source','再読込','refresh','small'):''}</div>`:''}
         <div class="rule"></div>
         <h3>変換手順 <small>${plan.steps.length}</small></h3>
-        ${steps()}
+        <div class="steps">${steps()}</div>
         ${button('add-step','手順を追加','plus','wide',grid?'':'disabled')}
         ${plan.steps.length?button('clear-steps','手順をクリア','undo','wide small'):''}
       </div>
@@ -125,7 +131,7 @@ function prepare(){
   </section>`
 }
 export function dataPage(){
-  const tools=button('read-recipe','JSON を開く','upload')+button('save-work','手順を保存','download','',work?'':'disabled')
+  const tools=button('example-recipe','変換例を試す','stack')+button('read-recipe','JSON を開く','upload')+button('save-work','手順を保存','download','',work?'':'disabled')
   const title=heading('データ準備','ファイルを取り込み、変換手順を設定して新しい台帳を作成します。',tools)
   if(!work){
     loadRecipe().catch(fail)
@@ -266,6 +272,22 @@ function reorder(el,delta) {
 }
 
 export const dataActions={
+  'example-recipe':()=>modal('店舗別の売上と入金を試す',
+    '<p>4つの表を使い、金額の変換、ピボット、集計、取引先との結合などを順に確認できます。各手順の虫眼鏡で途中の結果を表示します。</p><p class="hint">編集中の表と手順を例に置き換えます。保存した台帳は変わりません。</p>',
+    '例を開く',async()=>{
+      const example=await api('example_recipe')
+      resetData(true)
+      work=example
+      name='店舗別の売上と入金'
+      await refresh()
+    }),
+  'show-step':async el=>{
+    const count=Number(el.dataset.index)+1
+    const plan=work[side].plan
+    const result=await api('transform',{sources:work.sources,plan:{...plan,steps:plan.steps.slice(0,count)}})
+    modal('手順 '+count+'　'+ops[plan.steps[count-1].op][0],
+      '<p class="hint">'+result.rows.length+' 行 ・ '+result.columns.length+' 列'+(result.rows.length>12?'（先頭12行）':'')+'</p>'+gridTable(result))
+  },
   'add-source':()=>importTables(false),
   'replace-source':()=>importTables(true),
   'link-source':async()=>{
