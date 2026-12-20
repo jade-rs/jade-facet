@@ -6,11 +6,39 @@ use std::{env, process::ExitCode};
 
 use jade_facet::book::REQUIRED_AT;
 
+const USAGE: &str = r#"Jade Facet
+
+  jade-facet studio [DIR] [--port PORT] [--open]
+  jade-facet transform PLAN.json SOURCES.json
+  jade-facet <run|balances|suggest|report|verify> INPUT
+  jade-facet <check-allocations|confirm> CHOICES.json INPUT
+  jade-facet check-table TABLE.json
+  jade-facet decide TABLE.json INPUT
+  jade-facet diff-table OLD.json NEW.json INPUT
+  jade-facet diff-rule RULE.json INPUT
+  jade-facet book --help
+
+INPUT is JOB.json or CONFIG.json SALES.csv PAYMENTS.csv.
+Studio stores books in DIR (default facet-data) and prints a loopback URL.
+--open opens that URL in your browser. Use --port 0 for a free port (default).
+Verification and applying an approval table require z3 on PATH."#;
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let (mode, paths) = args.split_first().ok_or(
-        "usage: jade-facet studio [DIR] [--port PORT] [--open] | jade-facet book ... | jade-facet check-table TABLE.json | jade-facet <run|balances|suggest|report|verify|decide TABLE.json|diff-table OLD.json NEW.json|diff-rule RULE.json|confirm CHOICES.json> (JOB.json | CONFIG.json SALES.csv PAYMENTS.csv)",
-    )?;
+    let (mode, paths) = args.split_first().ok_or(USAGE)?;
+    if matches!(mode.as_str(), "--help" | "-h" | "help")
+        || matches!(paths, [arg] if arg == "--help" || arg == "-h")
+    {
+        println!(
+            "{}",
+            if mode == "book" {
+                storage::USAGE
+            } else {
+                USAGE
+            }
+        );
+        return Ok(());
+    }
     if mode == "transform" {
         let [plan, sources] = paths else {
             return Err("expected PLAN.json SOURCES.json".into());
@@ -85,22 +113,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         println!("{}", serde_json::to_string_pretty(&result)?);
         return Ok(());
     }
-    let job = input::load(paths)?;
+    let job = || input::load(paths);
     match mode.as_str() {
-        "balances" => println!("{}", serde_json::to_string_pretty(&job.balances(None)?)?),
-        "run" => println!("{}", serde_json::to_string_pretty(&job.run()?)?),
+        "balances" => println!("{}", serde_json::to_string_pretty(&job()?.balances(None)?)?),
+        "run" => println!("{}", serde_json::to_string_pretty(&job()?.run()?)?),
         "suggest" => {
+            let job = job()?;
             let suggestions = facet_match::suggest(&job.query, &job.sales, &job.payments)?;
             println!("{}", serde_json::to_string_pretty(&suggestions)?);
         }
-        "report" => println!("{}", facet_report::html(&job.run()?)),
-        "verify" => match facet_verify::counterexample(job.rule, REQUIRED_AT)? {
+        "report" => println!("{}", facet_report::html(&job()?.run()?)),
+        "verify" => match facet_verify::counterexample(job()?.rule, REQUIRED_AT)? {
             Some(yen) => return Err(format!("missing executive approval at {yen} yen").into()),
             None => println!("unsat: executive approval required for all amounts >= 1000000 yen"),
         },
-        _ => {
-            return Err("expected run, balances, suggest, report, verify, check-table, decide, diff-table, diff-rule, confirm or book".into());
-        }
+        _ => return Err(USAGE.into()),
     }
     Ok(())
 }

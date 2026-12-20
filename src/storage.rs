@@ -12,7 +12,21 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-const USAGE: &str = "book init DIR JOB.json | book init DIR CONFIG.json SALES.csv PAYMENTS.csv | book show DIR [REV] | book history DIR | book decide DIR TABLE.json [REV] | book diff-table DIR OLD.json NEW.json [REV] | book diff-rule DIR RULE.json [REV] | book check DIR TRUSTED.json | book set-table DIR REV TABLE.json [--actor NAME] | book restore DIR REV TARGET [--actor NAME] | book confirm DIR REV CHOICES.json [--actor NAME] | book cancel DIR REV PAYMENT [--actor NAME]";
+pub(crate) const USAGE: &str = r#"jade-facet book
+  init DIR JOB.json
+  init DIR CONFIG.json SALES.csv PAYMENTS.csv
+  show DIR [REV]
+  history DIR
+  decide DIR TABLE.json [REV]
+  diff-table DIR OLD.json NEW.json [REV]
+  diff-rule DIR RULE.json [REV]
+  check DIR TRUSTED.json
+  set-table DIR REV TABLE.json [--actor NAME]
+  restore DIR REV TARGET [--actor NAME]
+  confirm DIR REV CHOICES.json [--actor NAME]
+  cancel DIR REV PAYMENT [--actor NAME]
+
+Writes require the latest revision shown by 'book show DIR'."#;
 
 pub fn run(args: &[String]) -> Result<String, Box<dyn Error>> {
     let [action, directory, params @ ..] = args else {

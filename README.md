@@ -1,12 +1,37 @@
 # Jade Facet
 
-Facet は売上明細をグループごとに集計し、入金と照合する Rust ライブラリと CLI です。JSON で保存した条件を再実行し、照合結果と役員承認の要否を JSON または印刷用 HTML で出力します。
+Facet は売上と入金のデータを整え、照合・消込、役員承認の要否の判定、帳票出力までをこの端末で試せるアプリです。ブラウザで使う Studio と CLI が同じ Rust の処理を呼び出します。
 
-## サンプルを実行する
+## Studio を開く
 
-Rust 2024 に対応した Cargo を使います。検証コマンドと全テストには PATH 上の Z3 が必要です。
+Mac では [Facet.command](Facet.command) をダブルクリックします。ソースから起動するときは Rust 2024 対応の現在の安定版 Rust と Cargo が必要です。承認ルールの検証・適用、割当の検証、全テストには PATH 上の `z3` が必要です。
 
 ```sh
+cargo run --locked -- studio --open
+```
+
+初回に売上13件・入金8件のサンプルが開きます。上の「操作者を設定」で、以後の操作に名前を残せます。[操作ガイド](docs/studio.md) に最初の一巡とファイルの保存方法をまとめています。
+
+| 画面 | まず試すこと |
+| --- | --- |
+| データ準備 | 「変換例を試す」で全角金額の変換、ピボット、集計、結合など[12手順](docs/transform.md)の途中結果を確認します。 |
+| 入金照合 | B01 は2件の売上で10万円に一致します。B03 は2候補から選べます。[割当を検証](docs/allocation.md)で重複や金額違いを確認できます。 |
+| グループ集計 | 取引先別に双方を合計します。不一致を選び、北辰工業の1円不足を確認します。 |
+| 承認ルール | [決定表](docs/policy.md)を編集し、抜け・重複・100万円以上の承認漏れと変更の影響を Z3 で検証します。 |
+| 帳票出力 | [表示列や絞り込みを設定](docs/layout.md)し、Excel・CSV・HTML に保存します。PDF はブラウザの印刷画面で保存できます。 |
+| 変更履歴 | 版ごとの消込と決定表を参照し、過去の内容を新しい版として復元します。 |
+| 台帳管理 | サンプルの複製、入力用 Excel の保存、バックアップ・照合・別台帳への復元ができます。 |
+
+Studio は `127.0.0.1` の空きポートで起動します。ターミナルに URL が表示されます。終了は Control+C です。既定の保存先は `facet-data/` です。台帳・元データ・バックアップは平文です。使用するフォルダは `studio DIR --port 7788 --open` のように指定できます。
+
+「新規台帳」から [CSV・Excel・SQLite](docs/formats.md) を取り込めます。入力前の表と変換手順、決定表、帳票の設定は JSON に保存して再利用できます。承認の要否を判定し、実際の承認依頼や署名は扱いません。
+
+## CLI で試す
+
+```sh
+cargo run --locked -- --help
+cargo run --locked -- transform examples/transform.json examples/sources.json
+cargo run --locked -- balances examples/studio.json
 cargo run --locked -- run examples/settlement.json
 cargo run --locked -- report examples/settlement.json > settlement.html
 cargo run --locked -- verify examples/settlement.json
@@ -92,7 +117,7 @@ cargo run --locked -- book restore target/demo-book 2 1
 
 `history` は参照可能な最初の版を `base_revision` に、その後の変更を `entries` に返します。各変更には版番号、操作名、変更後の確定一覧が含まれます。復元の場合は復元元の版も `source_revision` に記録します。`show DIR REV` は指定した版の確定内容と残りの候補を表示します。
 
-`restore DIR 現在の版 復元元の版` は台帳全体の確定内容を復元します。例では B01 と B02 が確定した状態を版3として保存し、版2も引き続き参照できます。復元元が現在と同じ内容なら版は進みません。現在の版が古い場合や復元元が存在しない場合は更新を拒否します。
+`restore DIR 現在の版 復元元の版` は台帳全体の確定内容と、その版に適用されていた決定表を復元します。例では B01 と B02 が確定した状態を版3として保存し、版2も引き続き参照できます。復元元が現在と同じ内容なら版は進みません。現在の版が古い場合や復元元が存在しない場合は更新を拒否します。
 
 旧形式の台帳は、保存されている版から履歴を開始します。それ以前の版は復元できません。履歴は台帳と同じファイルに保存するため、版数と確定件数に応じて容量が増えます。ファイルを失うと履歴も失われます。
 
@@ -100,7 +125,7 @@ Rust API では `Book::history`、`Book::at`、`Book::restore` を使います�
 
 ## 操作者を記録し、保管済みの台帳と照合する
 
-`book confirm`、`book cancel`、`book restore` の末尾に `--actor 名前` を指定できます。空白だけの名前や制御文字を含む名前は拒否します。CLI は版が進んだときだけ、履歴の `audit` に次の値を保存します。
+`book confirm`、`book cancel`、`book restore`、`book set-table` の末尾に `--actor 名前` を指定できます。空白だけの名前や制御文字を含む名前は拒否します。CLI は版が進んだときだけ、履歴の `audit` に次の値を保存します。
 
 | 項目 | 内容 |
 | --- | --- |
@@ -148,7 +173,16 @@ cargo run --locked -- check-table examples/approval-table.json &&
 - `issues` は抜けや重複のある金額区間です。`rows` が空なら抜け、複数の ID があれば重複です。
 - `violations` は100万円以上で承認不要とする行ごとに、該当する最小金額と照合結果の例を示します。
 
-`decide` は Rust だけで表全体の抜けと重複を検査し、問題があれば判定を出力しません。100万円以上の承認方針を検査するのは `check-table` です。`decide` は入力内の `rule` に代えて指定した決定表を使います。既存の `run`、`book show`、`diff-rule` は引き続き単一しきい値を使います。
+`decide` は Rust だけで表全体の抜けと重複を検査し、問題があれば判定を出力しません。`decide` は入力内の `rule` に代えて指定した決定表を使います。`run` と `diff-rule` は単一しきい値を使います。
+
+`book set-table DIR REV TABLE.json` は Z3 で100万円以上の承認方針も検査し、合格した表を台帳に保存します。`book show` はその版の決定表を使います。決定表を適用済みの版では `book diff-table` で比較します。
+
+```sh
+cargo run --locked -- check-allocations examples/choices.json examples/confirmation.json
+cargo run --locked -- book init target/policy-book examples/confirmation.json
+cargo run --locked -- book set-table target/policy-book 0 examples/approval-table.json --actor 田中
+cargo run --locked -- book show target/policy-book
+```
 
 Rust API では `facet_verify::check_table` と `Job::decide` を使います。同じ表を繰り返し評価する場合は `Table::compile` の結果を再利用できます。
 
@@ -213,52 +247,51 @@ Rust からは `Job::diff_rule(proposed)` と `Book::diff_rule(proposed, revisio
 
 ## Quint と Tenkei で仕様を照合する
 
-[Quint 仕様](specs/settlement.qnt) は売上2件と入金1件を持つ独立した5ケースを定義します。[ドライバー](examples/driver.rs) は入力だけを受け取り、公開 API の結果を返します。[Tenkei](https://github.com/bokuweb/tenkei) の Rust CLI で保存済み履歴と比較します。
+[Quint 仕様](specs/)が操作と期待結果を記述し、[Tenkei](https://github.com/bokuweb/tenkei) が同じ操作を Rust API・CLI・Studio に渡して結果を比較します。ドライバーには操作だけが渡ります。履歴の再生には Rust、Z3、Python 3.10 以上と Tenkei のネイティブ CLI を使います。ITF の再生成には Quint 0.33.1 を使用しました。
 
 ```sh
 cargo test --locked --workspace
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
 export TENKEI=/path/to/tenkei/target/debug/tenkei
-./scripts/conform.sh
-./scripts/conform.sh suggestions
-./scripts/conform.sh confirmation
-./scripts/conform.sh book
-./scripts/conform.sh history
-./scripts/conform.sh audit
-./scripts/conform.sh checkpoint
-./scripts/conform.sh rule_diff
-./scripts/conform.sh decision
-./scripts/conform.sh table_diff
+./scripts/conform.sh studio
+./scripts/conform.sh all
+python3 scripts/check_specs.py --output target/tenkei-reports
 ```
 
-[候補探索の仕様](specs/suggestions.qnt) は売上3件の非空部分集合を列挙し、7ケースで候補の内容と順序を検査します。
+`TENKEI` を省略すると PATH 上の `tenkei` を使います。`check_specs.py` は全仕様を一時フォルダで再生成し、追跡中の ITF の変数と状態に一致したときだけ実装と照合します。過去の確認済みレポートがある場合は別ディレクトリで `TENKEI_BASE=path/to/previous python3 scripts/check_specs.py --output target/tenkei-reports` を実行します。同名の仕様について履歴・状態・遷移の欠落も検査します。
 
-[消し込みの仕様](specs/confirmation.qnt) は同じ台帳に9操作を適用します。各操作の結果、確定済み明細、未確定の入金と残りの候補を比較します。
+| 検証対象 | 仕様と観測点 |
+| --- | --- |
+| データ準備 | [transform](specs/transform.qnt) で表の内容と列順、[recipe](specs/recipe.qnt) で円表記の変換と再集計、[interchange](specs/interchange.qnt) で SQLite から Excel を経て再度取り込んだときの ID と金額を照合します。 |
+| 照合・消込 | [settlement](specs/settlement.qnt)、[balances](specs/balances.qnt)、[suggestions](specs/suggestions.qnt)、[confirmation](specs/confirmation.qnt)、[allocation](specs/allocation.qnt) で合計、候補の内容と順序、重複、確定後に残る候補を検査します。 |
+| 保存・復元 | [book](specs/book.qnt)、[history](specs/history.qnt)、[audit](specs/audit.qnt)、[checkpoint](specs/checkpoint.qnt) で再送・取消・過去版・操作者・バックアップ照合を検査します。 |
+| 承認ルール | [decision](specs/decision.qnt)、[rule_diff](specs/rule_diff.qnt)、[table_diff](specs/table_diff.qnt)、[policy](specs/policy.qnt) で境界、違反、影響先、適用後の復元を検査します。 |
+| 帳票と一連の操作 | [layout](specs/layout.qnt) で列、フィルター、合計を照合します。[studio](specs/studio.qnt) は実サーバーを再起動し、ダウンロードした CSV でも承認判定を確認します。 |
 
-[保存と取り消しの仕様](specs/book.qnt) は12操作の履歴です。[ドライバー](scripts/book_driver.py) は Python 3.10 以上で CLI を呼び出し、毎回別プロセスで台帳を読み直します。成功可否、版番号、確定した組み合わせ、候補がある入金 ID を照合します。
+### 同じ台帳への同時確定
 
-[履歴の仕様](specs/history.qnt) は12操作で、確定件数が同じ別の割り当てへの復元、古い版の拒否、復元済みの版からの再復元を検査します。最後に各版を読み直し、当時の出力と比較します。
-
-[操作記録の仕様](specs/audit.qnt) は再送や拒否で記録が増えないことを検査します。ドライバーは新しい記録の時刻がコマンド実行中に収まることも確認します。[保管済み台帳との照合仕様](specs/checkpoint.qnt) は操作者、時刻、入力、割り当ての変更と履歴の欠落を検査します。
-
-[承認ルールの差分仕様](specs/rule_diff.qnt) は同一条件、1円の差、承認範囲の拡大、該当行がない場合、台帳の版ごとの影響を検査します。
-
-[決定表の仕様](specs/decision.qnt) は境界金額、照合結果、抜け、重複、承認方針への違反を検査し、適用された行 ID まで比較します。
-
-[決定表の差分仕様](specs/table_diff.qnt) は改名、承認条件の緩和と厳格化、100万円ちょうどの例外、台帳の確定前・確定後・取消後を照合します。
-
-仕様を変更したら Quint で履歴を再生成し、期待値の差分を確認してから照合を再実行します。
+[concurrency](specs/concurrency.qnt) は同じ入金に対して、競合する2つの確定、再送、取消、古い版での操作を扱います。次の3つの検査は対象範囲が異なります。
 
 ```sh
-quint test specs/settlement.qnt --out-itf 'specs/{test}.itf.json'
-quint test specs/suggestions.qnt --out-itf 'specs/{test}.itf.json'
-quint test specs/confirmation.qnt --out-itf 'specs/{test}.itf.json'
-quint test specs/book.qnt --out-itf 'specs/{test}.itf.json'
-quint test specs/history.qnt --out-itf 'specs/{test}.itf.json'
-quint test specs/audit.qnt --out-itf 'specs/{test}.itf.json'
-quint test specs/checkpoint.qnt --out-itf 'specs/{test}.itf.json'
-quint test specs/rule_diff.qnt --out-itf 'specs/{test}.itf.json'
-quint test specs/decision.qnt --out-itf 'specs/{test}.itf.json'
-quint test specs/table_diff.qnt --out-itf 'specs/{test}.itf.json'
+./scripts/conform.sh concurrency
+python3 scripts/check_concurrency.py > target/orders.json
+"$TENKEI" verify specs/concurrency.qnt --invariant safe --max-steps 6 --timeout-ms 180000
 ```
 
-この初版は照合キーを入力で指定します。グループをまたぐ探索、Excel や M 言語の取り込み、汎用決定表、PDF 出力は未対応です。
+- `conform.sh concurrency` は保存済みの12段階を HTTP で再生し、確定した候補と操作者の対応、履歴数、再送・拒否時のファイル内容を検査します。
+- `check_concurrency.py` は4種類の操作から長さ3の全64通りを生成し、毎回独立した台帳で再生します。同時要求のどちらが先に処理されても、応答と保存内容が一致することを調べます。OS のスケジューリングを全列挙する検査ではありません。
+- `tenkei verify` は Quint と Apalache、Java が必要です。6操作を上限に、モデルでの版と履歴数の一致、二重確定の禁止、古い版の拒否などを検査します。Rust 実装の検証範囲は実際に照合した履歴です。
+
+### ブラウザから検証する
+
+Node.js と Playwright の Chromium を使います。以下は作業用フォルダに依存関係を置く例です。
+
+```sh
+cargo build --locked --bin jade-facet
+npm install --prefix target/browser playwright
+target/browser/node_modules/.bin/playwright install chromium
+NODE_PATH="$PWD/target/browser/node_modules" node scripts/studio_smoke.cjs "${CARGO_TARGET_DIR:-target}/debug/jade-facet"
+```
+
+既存の Chrome を使う場合は実行ファイルを `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` に設定できます。[ブラウザテスト](scripts/studio_smoke.cjs) は一時台帳で複数画面の競合、決定表の検証、帳票のファイル内容、バックアップの復元、CSV・Excel・SQLite 取り込みとモバイル幅の操作を確認します。
