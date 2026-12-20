@@ -2,10 +2,11 @@
 import csv
 import io
 import json
+import sqlite3
 import subprocess
 import sys
 import tempfile
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -33,7 +34,7 @@ def request(url, path, body, content_type="application/json"):
 
 def api(url, op, **params):
     raw = request(url, "/api", json.dumps({"op": op, **params}).encode())
-    return raw if op == "export" else json.loads(raw)
+    return raw if op in {"export", "input_workbook"} else json.loads(raw)
 
 
 def create(url):
@@ -54,6 +55,40 @@ def create(url):
               "payments": mapping("p", []), "query": {"min_yen": 0},
               "rule": {"executive_at": 100000}}
     return api(url, "create", name="照合テスト", recipe=recipe)["id"]
+
+
+def database(path, yen, paid):
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute('CREATE TABLE sales (id TEXT, "group" TEXT, yen TEXT)')
+        connection.execute('CREATE TABLE payments (id TEXT, "group" TEXT, yen TEXT)')
+        connection.execute('INSERT INTO sales VALUES (?, ?, ?)', ("001", "小川商会", yen))
+        connection.execute('INSERT INTO payments VALUES (?, ?, ?)', ("007", "小川商会", paid))
+
+
+def interchange(commands, directory):
+    observations = []
+    with server(directory) as url:
+        for i, command in enumerate(commands):
+            db = Path(directory) / f"source{i}.sqlite"
+            database(db, command["yen"], command["paid"])
+            sources = json.loads(request(url, "/import/sqlite", db.read_bytes(), "application/octet-stream"))
+            plan = api(url, "home")["sample"]
+            plan["query"]["min_yen"] = command["minimum"]
+            for sheet in sources:
+                name = {"sales": "売上", "payments": "入金"}[sheet.pop("name")]
+                plan["sources"][name] = sheet
+            book = api(url, "create", name="往復", recipe=plan)["id"]
+            xlsx = api(url, "input_workbook", id=book)
+            outputs = json.loads(request(url, "/import/xlsx", xlsx, "application/octet-stream"))
+            plan["sources"] = {sheet.pop("name"): sheet for sheet in outputs}
+            preview = api(url, "preview", recipe=plan)
+            observations.append({
+                "sales": plan["sources"]["売上"]["rows"],
+                "payments": plan["sources"]["入金"]["rows"],
+                "matched": preview["groups"][0]["matched"],
+                "candidates": preview["remaining"][0]["candidates"],
+            })
+    return observations
 
 
 def recipe(commands, directory):
@@ -148,5 +183,5 @@ def run(commands, directory):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
-        driver = recipe if sys.argv[2:] == ["recipe"] else run
+        driver = {"recipe": recipe, "interchange": interchange, "studio": run}[sys.argv[2]]
         json.dump(driver(json.load(sys.stdin), work), sys.stdout)
