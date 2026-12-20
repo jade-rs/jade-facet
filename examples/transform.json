@@ -1,0 +1,10 @@
+{
+  "source": "sales",
+  "steps": [
+    { "op": "append", "source": "adjustments" },
+    { "op": "trim", "column": "shop" },
+    { "op": "group", "key": "shop", "value": "yen" },
+    { "op": "join", "source": "shops", "left": "shop", "right": "id" },
+    { "op": "sort", "column": "shop", "descending": false }
+  ]
+}
