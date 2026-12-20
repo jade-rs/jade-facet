@@ -51,3 +51,6 @@ pub fn html(rows: &[Row]) -> String {
 
 mod statement;
 pub use statement::{COLUMNS, Line, statement};
+
+mod layout;
+pub use layout::{Column, Filter, Layout, Rendered};

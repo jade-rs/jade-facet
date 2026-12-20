@@ -1,4 +1,4 @@
-use super::escape;
+use super::{Column, Filter, Layout, Rendered, escape};
 use serde::Serialize;
 use std::fmt::Write;
 
@@ -43,37 +43,66 @@ impl Line {
 }
 
 pub fn statement(title: &str, caption: &str, rows: &[Line]) -> String {
-    let title = escape(title);
-    let caption = escape(caption);
-    let mut out = format!(
-        r#"<!doctype html><html lang="ja"><head><meta charset="utf-8">
+    Layout {
+        title: title.into(),
+        columns: Column::ALL.to_vec(),
+        filter: Filter::All,
+        note: "差額は入金額から売上額を引いた値です。役員承認は要否を示します。".into(),
+    }
+    .project(rows)
+    .html(caption)
+}
+
+impl Rendered {
+    pub fn html(&self, caption: &str) -> String {
+        let title = escape(&self.title);
+        let caption = escape(caption);
+        let mut out = format!(
+            r#"<!doctype html><html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} | {caption}</title><style>{}</style></head>
-<body><header><b>JADE FACET</b><span>{caption}</span></header><h1>{title}</h1>
+<body><header><b>JADE FACET</b><span>{caption}</span></header>
+<section><h1>{title}</h1><span>合計　{}件</span></section>
 <table><thead><tr>"#,
-        include_str!("statement.css")
-    );
-    for label in COLUMNS {
-        write!(out, "<th>{label}</th>").unwrap();
-    }
-    out.push_str("</tr></thead><tbody>");
-    let mut due = 0u128;
-    let mut paid = 0u128;
-    for row in rows {
-        due += u128::from(row.due);
-        paid += u128::from(row.paid);
-        out.push_str(if row.matched {
-            "<tr>"
-        } else {
-            "<tr class=\"warn\">"
-        });
-        for value in row.cells() {
-            write!(out, "<td>{}</td>", escape(&value)).unwrap();
+            include_str!("statement.css"),
+            self.rows.len()
+        );
+        for (label, total) in self.columns.iter().zip(&self.totals) {
+            let class = if total.is_empty() {
+                ""
+            } else {
+                " class=\"amount\""
+            };
+            write!(out, "<th{class}>{}</th>", escape(label)).unwrap();
         }
-        out.push_str("</tr>");
+        out.push_str("</tr></thead><tbody>");
+        for row in &self.rows {
+            out.push_str("<tr>");
+            for ((value, label), total) in row.iter().zip(&self.columns).zip(&self.totals) {
+                let class = if !total.is_empty() {
+                    ""
+                } else if label == COLUMNS[Column::Matched as usize] && value == "要確認" {
+                    " class=\"warn\""
+                } else {
+                    " class=\"text\""
+                };
+                write!(out, "<td{class}>{}</td>", escape(value)).unwrap();
+            }
+            out.push_str("</tr>");
+        }
+        out.push_str("</tbody>");
+        if self.totals.iter().any(|v| !v.is_empty()) {
+            out.push_str("<tbody class=\"total\"><tr>");
+            for total in &self.totals {
+                write!(out, "<td>{}</td>", escape(total)).unwrap();
+            }
+            out.push_str("</tr></tbody>");
+        }
+        out.push_str("</table>");
+        if !self.note.is_empty() {
+            write!(out, "<footer>{}</footer>", escape(&self.note)).unwrap();
+        }
+        out.push_str("</body></html>");
+        out
     }
-    write!(out, r#"</tbody><tbody class="total"><tr><td colspan="3">合計　{}件</td><td>{due}</td><td>{paid}</td><td>{}</td><td colspan="3"></td></tr></tbody></table>
-<footer>差額は入金額から売上額を引いた値です。役員承認は要否を示します。</footer></body></html>"#,
-        rows.len(), paid as i128 - due as i128).unwrap();
-    out
 }
