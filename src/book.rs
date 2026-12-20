@@ -1,6 +1,9 @@
 use crate::{Choice, Confirmation, Job};
+use facet_rules::table::Table;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+
+pub const REQUIRED_AT: u64 = 1_000_000;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +29,7 @@ pub enum Update<'a> {
     Confirm(&'a [Choice]),
     Cancel(&'a str),
     Restore(u64),
+    Policy(&'a Table),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,6 +38,7 @@ pub enum Operation {
     Confirm,
     Cancel,
     Restore { source_revision: u64 },
+    Policy,
 }
 
 #[derive(PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +47,8 @@ struct Change {
     revision: u64,
     operation: Operation,
     previous: Vec<Choice>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    previous_table: Option<Table>,
     #[serde(skip_serializing_if = "Option::is_none")]
     audit: Option<Audit>,
 }
@@ -59,6 +66,8 @@ pub struct Entry<'a> {
     pub operation: Operation,
     pub choices: &'a [Choice],
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<&'a Table>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub audit: Option<&'a Audit>,
 }
 
@@ -68,6 +77,8 @@ pub struct Book {
     job: Job,
     revision: u64,
     choices: Vec<Choice>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    table: Option<Table>,
     #[serde(default)]
     history: Vec<Change>,
 }
@@ -77,6 +88,14 @@ pub struct View {
     pub revision: u64,
     #[serde(flatten)]
     pub state: Confirmation,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<Table>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Snapshot<'a> {
+    choices: &'a [Choice],
+    table: Option<&'a Table>,
 }
 
 impl Book {
@@ -86,8 +105,18 @@ impl Book {
             job,
             revision: 0,
             choices: Vec::new(),
+            table: None,
             history: Vec::new(),
         })
+    }
+
+    pub fn job(&self) -> &Job {
+        &self.job
+    }
+
+    pub fn table_at(&self, revision: u64) -> Result<Option<&Table>, String> {
+        self.history()?;
+        Ok(self.snapshot(revision)?.table)
     }
 
     pub fn view(&self) -> Result<View, String> {
@@ -96,22 +125,45 @@ impl Book {
 
     pub fn at(&self, revision: u64) -> Result<View, String> {
         self.history()?;
+        let snapshot = self.snapshot(revision)?;
         Ok(View {
             revision,
-            state: self.job.confirm(self.snapshot(revision)?)?,
+            state: self.evaluate(snapshot.choices, snapshot.table)?,
+            table: snapshot.table.cloned(),
         })
     }
 
-    fn snapshot(&self, revision: u64) -> Result<&[Choice], String> {
+    fn evaluate(&self, choices: &[Choice], table: Option<&Table>) -> Result<Confirmation, String> {
+        let mut state = self.job.confirm(choices)?;
+        if let Some(table) = table {
+            let compiled = table.compile()?;
+            for row in &mut state.confirmed {
+                let settlement = &row.settlement;
+                row.executive = compiled
+                    .decide(settlement.due, settlement.matched)
+                    .executive;
+            }
+        }
+        Ok(state)
+    }
+
+    fn snapshot(&self, revision: u64) -> Result<Snapshot<'_>, String> {
         let distance = self
             .revision
             .checked_sub(revision)
             .filter(|&d| d <= self.history.len() as u64)
             .ok_or_else(|| format!("revision {revision} is unavailable"))?;
-        Ok(self
-            .history
-            .get(self.history.len() - distance as usize)
-            .map_or(&self.choices, |change| &change.previous))
+        let index = self.history.len() - distance as usize;
+        Ok(match self.history.get(index) {
+            Some(change) => Snapshot {
+                choices: &change.previous,
+                table: change.previous_table.as_ref(),
+            },
+            None => Snapshot {
+                choices: &self.choices,
+                table: self.table.as_ref(),
+            },
+        })
     }
 
     pub fn history(&self) -> Result<History<'_>, String> {
@@ -126,12 +178,16 @@ impl Book {
             .map(|(i, row)| (row.payment.as_str(), (i, &row.candidates)))
             .collect();
         let mut previous = self.snapshot(base_revision)?;
-        if base_revision == 0 && !previous.is_empty() {
+        if previous.table.is_some() {
+            return Err("base revision must use the job rule".into());
+        }
+        if base_revision == 0 && !previous.choices.is_empty() {
             return Err("revision zero must be empty".into());
         }
         let mut entries = Vec::with_capacity(self.history.len());
         for revision in base_revision..=self.revision {
-            let choices = self.snapshot(revision)?;
+            let current = self.snapshot(revision)?;
+            let Snapshot { choices, table } = current;
             let mut used = HashSet::new();
             let mut last = None;
             for choice in choices {
@@ -154,14 +210,30 @@ impl Book {
                 audit.validate()?;
             }
             let valid = match change.operation {
-                Operation::Confirm => choices.len() > previous.len() && includes(choices, previous),
+                Operation::Confirm => {
+                    table == previous.table
+                        && choices.len() > previous.choices.len()
+                        && includes(choices, previous.choices)
+                }
                 Operation::Cancel => {
-                    choices.len() + 1 == previous.len() && includes(previous, choices)
+                    table == previous.table
+                        && choices.len() + 1 == previous.choices.len()
+                        && includes(previous.choices, choices)
+                }
+                Operation::Policy => {
+                    let policy = table.ok_or("missing saved approval table")?;
+                    policy.compile()?;
+                    choices == previous.choices
+                        && table != previous.table
+                        && policy
+                            .rows
+                            .iter()
+                            .all(|row| row.executive || row.through_yen < REQUIRED_AT)
                 }
                 Operation::Restore { source_revision } => {
                     source_revision < revision
-                        && choices != previous
-                        && self.snapshot(source_revision)? == choices
+                        && current != previous
+                        && self.snapshot(source_revision)? == current
                 }
             };
             if change.revision != revision || !valid {
@@ -172,8 +244,9 @@ impl Book {
                 operation: change.operation,
                 audit: change.audit.as_ref(),
                 choices,
+                table,
             });
-            previous = choices;
+            previous = current;
         }
         Ok(History {
             base_revision,
@@ -187,6 +260,9 @@ impl Book {
         revision: Option<u64>,
     ) -> Result<crate::rule_diff::RuleDiff, String> {
         let view = self.at(revision.unwrap_or(self.revision))?;
+        if view.table.is_some() {
+            return Err("this revision uses an approval table. Use book diff-table".into());
+        }
         crate::rule_diff::compare(
             self.job.rule,
             proposed,
@@ -206,7 +282,11 @@ impl Book {
                 trusted.revision
             ));
         }
-        if self.snapshot(trusted.revision)? != trusted.choices {
+        let retained = self.snapshot(trusted.revision)?;
+        if retained.table != trusted.table.as_ref() {
+            return Err(format!("table differs at revision {}", trusted.revision));
+        }
+        if retained.choices != trusted.choices {
             return Err(format!("choices differ at revision {}", trusted.revision));
         }
         Ok(trusted.revision)
@@ -240,6 +320,7 @@ impl Book {
             record.validate()?;
         }
         self.history()?;
+        let mut table = self.table.as_ref();
         let (next, operation) = match update {
             Update::Confirm(choices) => {
                 if choices.is_empty() {
@@ -257,12 +338,28 @@ impl Book {
                 }
                 (next, Operation::Cancel)
             }
-            Update::Restore(source_revision) => (
-                self.snapshot(source_revision)?.to_vec(),
-                Operation::Restore { source_revision },
-            ),
+            Update::Restore(source_revision) => {
+                let source = self.snapshot(source_revision)?;
+                table = source.table;
+                (
+                    source.choices.to_vec(),
+                    Operation::Restore { source_revision },
+                )
+            }
+            Update::Policy(proposal) => {
+                if table != Some(proposal)
+                    && !facet_verify::check_table(proposal, REQUIRED_AT)?.passed()
+                {
+                    return Err(
+                        "approval table failed validation. Run check-table for details".into(),
+                    );
+                }
+                table = Some(proposal);
+                (self.choices.clone(), Operation::Policy)
+            }
         };
-        let state = self.job.confirm(&next)?;
+        let state = self.evaluate(&next, table)?;
+        let table = table.cloned();
         let choices: Vec<_> = state
             .confirmed
             .iter()
@@ -271,19 +368,21 @@ impl Book {
                 sales: row.settlement.sales.clone(),
             })
             .collect();
-        if choices != self.choices {
+        if choices != self.choices || table != self.table {
             let revision = self.revision.checked_add(1).ok_or("revision overflow")?;
             self.history.push(Change {
                 revision,
                 operation,
                 audit,
                 previous: std::mem::replace(&mut self.choices, choices),
+                previous_table: std::mem::replace(&mut self.table, table.clone()),
             });
             self.revision = revision;
         }
         Ok(View {
             revision: self.revision,
             state,
+            table,
         })
     }
 }

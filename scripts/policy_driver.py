@@ -18,8 +18,6 @@ def replay(commands, directory):
     tables = {}
     for name in ("approval", "proposed"):
         table = json.loads(Path(f"examples/{name}-table.json").read_text())
-        for row in table["rows"]:
-            row.setdefault("matched", None)
         tables[name] = table
     gap = json.loads(Path("examples/approval-table.json").read_text())
     gap["rows"][0]["through_yen"] -= 1

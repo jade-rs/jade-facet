@@ -1,18 +1,19 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Table {
     pub rows: Vec<Row>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Row {
     pub id: String,
     pub from_yen: u64,
     pub through_yen: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub matched: Option<bool>,
     pub executive: bool,
 }

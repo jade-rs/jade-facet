@@ -12,7 +12,7 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-const USAGE: &str = "book init DIR JOB.json | book init DIR CONFIG.json SALES.csv PAYMENTS.csv | book show DIR [REV] | book history DIR | book decide DIR TABLE.json [REV] | book diff-table DIR OLD.json NEW.json [REV] | book diff-rule DIR RULE.json [REV] | book check DIR TRUSTED.json | book restore DIR REV TARGET [--actor NAME] | book confirm DIR REV CHOICES.json [--actor NAME] | book cancel DIR REV PAYMENT [--actor NAME]";
+const USAGE: &str = "book init DIR JOB.json | book init DIR CONFIG.json SALES.csv PAYMENTS.csv | book show DIR [REV] | book history DIR | book decide DIR TABLE.json [REV] | book diff-table DIR OLD.json NEW.json [REV] | book diff-rule DIR RULE.json [REV] | book check DIR TRUSTED.json | book set-table DIR REV TABLE.json [--actor NAME] | book restore DIR REV TARGET [--actor NAME] | book confirm DIR REV CHOICES.json [--actor NAME] | book cancel DIR REV PAYMENT [--actor NAME]";
 
 pub fn run(args: &[String]) -> Result<String, Box<dyn Error>> {
     let [action, directory, params @ ..] = args else {
@@ -62,10 +62,15 @@ pub fn run(args: &[String]) -> Result<String, Box<dyn Error>> {
         _ => return Err(USAGE.into()),
     };
     let choices: Vec<Choice>;
+    let table;
     let update = match action.as_str() {
         "confirm" => {
             choices = input::json(value)?;
             Update::Confirm(&choices)
+        }
+        "set-table" => {
+            table = input::json(value)?;
+            Update::Policy(&table)
         }
         "restore" => Update::Restore(value.parse()?),
         "cancel" => Update::Cancel(value),
@@ -93,7 +98,7 @@ pub fn run(args: &[String]) -> Result<String, Box<dyn Error>> {
     Ok(to_string_pretty(&view)?)
 }
 
-fn save(dir: &Path, book: &Book, initial: bool) -> Result<(), Box<dyn Error>> {
+pub(crate) fn save(dir: &Path, book: &Book, initial: bool) -> Result<(), Box<dyn Error>> {
     let mut file = NamedTempFile::new_in(dir)?;
     serde_json::to_writer(&mut file, book)?;
     file.as_file().sync_all()?;
