@@ -1,3 +1,5 @@
+pub mod pipeline;
+
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
