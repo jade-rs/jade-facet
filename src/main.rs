@@ -1,5 +1,7 @@
 mod input;
+mod recipe;
 mod storage;
+mod studio;
 use std::{env, process::ExitCode};
 
 use jade_facet::book::REQUIRED_AT;
@@ -7,8 +9,20 @@ use jade_facet::book::REQUIRED_AT;
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
     let (mode, paths) = args.split_first().ok_or(
-        "usage: jade-facet book ... | jade-facet check-table TABLE.json | jade-facet <run|balances|suggest|report|verify|decide TABLE.json|diff-table OLD.json NEW.json|diff-rule RULE.json|confirm CHOICES.json> (JOB.json | CONFIG.json SALES.csv PAYMENTS.csv)",
+        "usage: jade-facet studio [DIR] [--port PORT] [--open] | jade-facet book ... | jade-facet check-table TABLE.json | jade-facet <run|balances|suggest|report|verify|decide TABLE.json|diff-table OLD.json NEW.json|diff-rule RULE.json|confirm CHOICES.json> (JOB.json | CONFIG.json SALES.csv PAYMENTS.csv)",
     )?;
+    if mode == "transform" {
+        let [plan, sources] = paths else {
+            return Err("expected PLAN.json SOURCES.json".into());
+        };
+        let plan: facet_query::pipeline::Plan = input::json(plan)?;
+        let grid = plan.execute(&input::json(sources)?)?;
+        println!("{}", serde_json::to_string_pretty(&grid)?);
+        return Ok(());
+    }
+    if mode == "studio" {
+        return studio::run(paths);
+    }
     if mode == "book" {
         println!("{}", storage::run(paths)?);
         return Ok(());

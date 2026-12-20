@@ -1,0 +1,341 @@
+import {
+  $, $$, state as s, esc, amount, button, tool, tag, heading, option, field,
+  modal, fail, notify, api, importFile, readJSON, saveJSON, download, empty,
+  icon, total, yen
+} from './common.js'
+
+const sides = {sales:'売上', payments:'入金'}
+const columns = {id:'ID',group:'取引先・グループ',yen:'金額（円）'}
+const ops = {
+  filter:['絞り込み','column','comparison','value'],
+  select:['列を選択','columns'],
+  rename:['列名を変更','column','name'],
+  trim:['前後の空白を削除','column'],
+  add:['固定値の列を追加','name','value'],
+  append:['表を縦に追加','source'],
+  join:['左外部結合','source','left','right'],
+  group:['グループごとに合計','key','value'],
+  pivot:['ピボット','key','attribute','value'],
+  unpivot:['ピボット解除','key','attribute','value'],
+  sort:['並べ替え','column','descending']
+}
+const labels={source:'相手の表',left:'この表のキー',right:'相手のキー',column:'列',name:'新しい列名',value:'値',
+  comparison:'条件',key:'キー列',attribute:'属性',descending:'順序'}
+const comparisons={eq:'等しい',ne:'等しくない',contains:'含む',ge:'以上（整数）',le:'以下（整数）'}
+const EXT='.csv,.xlsx,.sqlite,.sqlite3,.db,.db3'
+let work, side, grid, preview, error, name, generation=0
+const handles = new Map()
+const mapping = (source='',names=[])=>({
+  plan:{source,steps:[]},
+  id:names.find(n=>/^(id|売上id|入金id|伝票番号)$/i.test(n))||names[0]||'',
+  group:names.find(n=>/^(group|取引先|グループ|得意先|会社名)$/i.test(n))||names[1]||'',
+  yen:names.find(n=>/^(yen|金額|売上額|入金額|amount)(（円）)?$/i.test(n))||names[2]||''
+})
+function chooseSource(key,source){
+  const table=work.sources[source]
+  work[key]=mapping(source,table?.columns)
+}
+export function resetData(blank=false){
+  generation++;handles.clear()
+  name=blank?'新しい台帳':s.book.name+' のコピー'
+  side='sales';grid=null;preview=null;error=''
+  work=blank?{sources:{},sales:mapping(),payments:mapping(),query:{min_yen:1},rule:{executive_at:1000000}}:null
+}
+function invalidate() {
+  generation++
+  preview=null
+  const target=$('#job-preview')
+  if(target) target.innerHTML=''
+}
+async function refresh(){
+  invalidate()
+  const token=generation
+  const plan=work[side].plan
+  grid=null;error=''
+  if(plan.source) {
+    try {
+      const result=await api('transform',{sources:work.sources,plan})
+      if(token!==generation) return
+      grid=result
+    } catch(e) {
+      if(token!==generation) return
+      error=e.message
+    }
+  }
+  if(s.page==='data') s.render()
+}
+async function loadRecipe(){
+  const token=++generation
+  const recipe=await api('recipe',{id:s.book.id})
+  if(token!==generation) return
+  work=recipe
+  await refresh()
+}
+
+function optionList(list,selected){
+  return list.map(v=>option(v,v,selected)).join('')
+}
+function gridTable(g){
+  return `<div class="scroll"><table class="grid-view"><thead><tr><th>#</th>${g.columns.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead>
+    <tbody>${g.rows.slice(0,12).map((r,i)=>`<tr><td>${i+1}</td>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody>
+    </table></div>`
+}
+function steps(){
+  return work[side].plan.steps.map((step,i)=>{
+    const description=Object.entries(step).filter(([k])=>k!=='op').map(([k,v])=>
+      k==='comparison'?comparisons[v]:k==='descending'?(v?'降順':'昇順'):String(v)).join(' ・ ')
+    return `<div class="step"><span class="number">${i+1}</span>
+      <button class="step-name" data-index="${i}" data-action="edit-step"><b>${ops[step.op][0]}</b><span>${esc(description)}</span></button>
+      <div class="row">${tool('up-step','手順を上へ','up',`data-index="${i}" ${i===0?'disabled':''}`)}
+      ${tool('down-step','手順を下へ','down',`data-index="${i}" ${i===work[side].plan.steps.length-1?'disabled':''}`)}
+      ${tool('remove-step','手順を削除','x',`data-index="${i}"`)}</div></div>`
+  }).join('')
+}
+function mappingFields(){
+  const selected=work[side]
+  return `<div class="fields">${Object.entries(columns).map(([key,label])=>
+    field(label,`<select data-mapping="${key}">${!grid.columns.includes(selected[key])?'<option value="">選択してください</option>':''}${optionList(grid.columns,selected[key])}</select>`)).join('')}</div>`
+}
+function prepare(){
+  const sources=Object.keys(work.sources)
+  const plan=work[side].plan
+  return `<section class="panel">
+    <div class="bar"><div class="tabs">${Object.entries(sides).map(([key,text])=>`<button data-action="side" data-side="${key}" aria-pressed="${key===side}">${text}データ</button>`).join('')}</div>
+    <div class="actions"><input type="file" hidden id="import-sources" accept="${EXT}">${window.showOpenFilePicker?button('link-source','ファイルを連携','link','small'):''}${button('add-source','ファイルを追加','upload','small') }${button('input-source','表を入力','edit','small')}</div></div>
+    <div class="editor">
+      <div class="flow">
+        ${field('使用する表',`<select id="source-name"><option value="">表を選択</option>${optionList(sources,plan.source)}</select>`)}
+        ${plan.source ? `<div class="row source-tools">
+          ${button('replace-source','差し替え','refresh','small') }${button('edit-source','表を編集','edit','small')}
+          ${handles.has(plan.source)?button('reload-source','再読込','refresh','small'):''}</div>`:''}
+        <div class="rule"></div>
+        <h3>変換手順 <small>${plan.steps.length}</small></h3>
+        ${steps()}
+        ${button('add-step','手順を追加','plus','wide',grid?'':'disabled')}
+        ${plan.steps.length?button('clear-steps','手順をクリア','undo','wide small'):''}
+      </div>
+      <div class="preview">
+        <div class="bar"><h3>変換結果 ${grid?tag(grid.rows.length+'行 ・ '+grid.columns.length+'列','neutral'):''}</h3>
+          <div class="actions">${button('grid-csv','CSV','download','small',grid?'':'disabled') }${button('grid-xlsx','Excel','download','small',grid?'':'disabled')}</div></div>
+        ${error?`<div class="feedback">${esc(error)}</div>`:grid?gridTable(grid):empty('ファイルを追加するか、表を入力してください。')}
+        ${grid?`<div class="map pad">${grid.rows.length>12?'<p class="muted">先頭12行を表示しています。</p>':''}
+          <h3>${sides[side]}の列を指定</h3>${mappingFields()}</div>`:''}
+      </div>
+    </div>
+  </section>`
+}
+export function dataPage(){
+  const tools=button('read-recipe','JSON を開く','upload')+button('save-work','手順を保存','download','',work?'':'disabled')
+  const title=heading('データ準備','ファイルを取り込み、変換手順を設定して新しい台帳を作成します。',tools)
+  if(!work){
+    loadRecipe().catch(fail)
+    return title+'<div class="panel pad">保存した手順を読み込んでいます…</div>'
+  }
+  return title+prepare()+`<section class="panel pad">
+    <div class="row between"><h2>台帳を作成</h2>
+      <div class="row">${Object.entries(sides).map(([k,v])=>tag(v+'　'+(work[k].plan.source||'未設定'),work[k].plan.source?'green':'orange')).join('')}</div></div>
+    <div class="fields setup">
+      ${field('新しい台帳名',`<input id="new-name" maxlength="80" value="${esc(name)}">`)}
+      ${field('対象にする売上の下限（円）',`<input id="minimum" inputmode="numeric" value="${esc(work.query.min_yen)}">`)}
+      ${field('役員承認のしきい値（円）',`<input id="threshold" inputmode="numeric" value="${esc(work.rule.executive_at)}">`)}
+      ${button('preview-job','集計して確認','arrow','primary')}
+    </div>
+    <p class="hint">元の台帳には書き込みません。新しい台帳は初期しきい値で開始し、確定内容や決定表を引き継ぎません。</p>
+    <div id="job-preview">${previewHTML()}</div>
+  </section>`
+}
+function previewHTML(){
+  if(!preview) return ''
+  const {job,groups,remaining}=preview
+  return `<div class="rule"></div><div class="bar">
+    <div><h3>売上 ${job.sales.length} 件 ・ 入金 ${job.payments.length} 件</h3>
+      <p class="muted">対象売上 ${yen(total(groups,'due'))} ／ 入金 ${yen(total(groups,'paid'))} ／ 候補のある入金 ${remaining.filter(r=>r.candidates.length).length} 件</p></div>
+    ${button('create-job','この内容で台帳を作成','check','primary')}</div>`
+}
+function recipe(){
+  for (const key of Object.keys(sides)) {
+    if(!work[key].plan.source) throw Error(sides[key]+'の表を選択してください。')
+  }
+  return {...work,query:{min_yen:amount(work.query.min_yen,'売上の下限')},rule:{executive_at:amount(work.rule.executive_at,'承認しきい値')}}
+}
+function addTables(sheets,replace=false){
+  const target=work[side].plan.source
+  if(replace && sheets.length!==1) throw Error('差し替える表を1つ選んでください。')
+  const added=[]
+  for(const sheet of sheets){
+    let key=replace?target:sheet.name
+    if(!key.trim()) throw Error('表の名前を入力してください。')
+    for(let i=2;!replace && Object.hasOwn(work.sources,key);i++) key=sheet.name+' ('+i+')'
+    const {columns,rows}=sheet
+    work.sources={...work.sources,[key]:{columns,rows}}
+    handles.delete(key)
+    if(sheet.handle) handles.set(key,{handle:sheet.handle,name:sheet.name})
+    added.push(key)
+  }
+  if(!replace) {
+    chooseSource(side,added[0])
+    const other=side==='sales'?'payments':'sales'
+    if(!work[other].plan.source&&added[1]) chooseSource(other,added[1])
+  }
+  return refresh()
+}
+async function sheetsFrom(file,handle) {
+  const sheets=await importFile(file)
+  return sheets.map(sheet=>({...sheet,name:/\.csv$/i.test(file.name)?file.name.slice(0,-4):sheet.name,handle}))
+}
+async function importTables(replace) {
+  async function readFiles(files){
+    if(!files.length) return
+    const sheets=[]
+    for(const [file,handle] of files) sheets.push(...await sheetsFrom(file,handle))
+    if(replace && sheets.length>1){
+      modal('差し替える表を選択',field('シート・テーブル',`<select name="index">${sheets.map((sh,i)=>option(i,sh.name,0)).join('')}</select>`),
+        '差し替え',form=>addTables([sheets[Number(form.get('index'))]],true))
+      return
+    }
+    await addTables(sheets,replace)
+  }
+  const picker=$('#import-sources')
+  picker.multiple=!replace;picker.value=''
+  picker.onchange=()=>readFiles([...picker.files].map(file=>[file,null])).catch(fail)
+  picker.click()
+}
+function csvText(g) {
+  const cell=c=>/[",\n\r]/.test(c)?'"'+c.replaceAll('"','""')+'"':c
+  return [g.columns,...g.rows].map(row=>row.map(cell).join(',')).join('\n')
+}
+function inputSource(edit){
+  const source=work[side].plan.source
+  const previous=edit?csvText(work.sources[source]):'id,group,yen\n'
+  modal(edit?'元の表を編集':'表を入力',field('表の名前',`<input name="name" value="${esc(edit?source:sides[side])}" ${edit?'readonly':''} required>`)+
+    field('見出しを含む CSV',`<textarea class="source" name="csv" required>${esc(previous)}</textarea>`)+
+    '<p class="hint">例　A01,青葉商店,60000</p>','反映する',async form=>{
+      const [sheet]=await importFile(new File([form.get('csv')],'table.csv'))
+      sheet.name=form.get('name')
+      await addTables([sheet],edit)
+    })
+}
+
+async function editStep(index){
+  const plan=work[side].plan
+  const original=plan.steps[index]||{op:'filter'}
+  const before=index===plan.steps.length?grid:await api('transform',{sources:work.sources,plan:{...plan,steps:plan.steps.slice(0,index)}})
+  const sources=Object.keys(work.sources)
+  const controls=()=>{
+    const op=$('#step-type').value
+    const old=original.op===op?original:{}
+    const source=$('#other-source')?.value||old.source||sources.find(x=>x!==plan.source)||sources[0]
+    const fields=ops[op].slice(1).map(key=>{
+      let control
+      const value=old[key]??''
+      switch(key){
+        case 'columns':return `<div class="check-grid">${before.columns.map(c=>`<label class="row"><input type="checkbox" name="columns" value="${esc(c)}" ${!old.columns||old.columns.includes(c)?'checked':''}>${esc(c)}</label>`).join('')}</div>`
+        case 'source':control=`<select id="other-source" name="source">${optionList(sources,source)}</select>`;break
+        case 'right':control=`<select name="right">${optionList(work.sources[source].columns,value)}</select>`;break
+        case 'comparison':control=`<select name="comparison">${Object.entries(comparisons).map(([k,v])=>option(k,v,value)).join('')}</select>`;break
+        case 'descending':control=`<select name="descending">${option('false','昇順（文字列）',value)}${option('true','降順（文字列）',value)}</select>`;break
+        default:
+          if(key==='name'||(key==='value' && ['filter','add'].includes(op))||(op==='unpivot'&&key!=='key'))
+            control=`<input name="${key}" value="${esc(value)}" ${key==='name'?'required':''}>`
+          else control=`<select name="${key}">${optionList(before.columns,value)}</select>`
+      }
+      return field(labels[key],control)
+    })
+    $('#step-fields').innerHTML=fields.join('')
+    if($('#other-source')) $('#other-source').onchange=controls
+  }
+  modal(index===plan.steps.length?'変換手順を追加':'変換手順を編集',
+    field('操作',`<select id="step-type" name="op">${Object.entries(ops).map(([k,v])=>option(k,v[0],original.op)).join('')}</select>`)+
+    '<div id="step-fields"></div>','反映する',async form=>{
+      const step=Object.fromEntries(form)
+      if(step.op==='select') step.columns=form.getAll('columns')
+      if(step.op==='sort') step.descending=step.descending==='true'
+      const steps=plan.steps.slice(0,index).concat(step)
+      await api('transform',{sources:work.sources,plan:{...plan,steps}})
+      plan.steps[index]=step
+      await refresh()
+    })
+  $('#step-type').onchange=controls;controls()
+}
+function reorder(el,delta) {
+  const i=Number(el.dataset.index)
+  const steps=work[side].plan.steps
+  const [step]=steps.splice(i,1)
+  if(delta) steps.splice(i+delta,0,step)
+  return refresh()
+}
+
+export const dataActions={
+  'add-source':()=>importTables(false),
+  'replace-source':()=>importTables(true),
+  'link-source':async()=>{
+    let file
+    try { [file]=await window.showOpenFilePicker({types:[{description:'表データ',accept:{'application/octet-stream':EXT.split(',')}}]}) }
+    catch(e){if(e.name==='AbortError')return;throw e}
+    const sheets=await sheetsFrom(await file.getFile(),file)
+    await addTables(sheets)
+    notify('再読込でファイルの変更を反映できます。')
+  },
+  'reload-source':async()=>{
+    const source=work[side].plan.source
+    const {handle,name}=handles.get(source)
+    const sheet=(await sheetsFrom(await handle.getFile(),handle)).find(sh=>sh.name===name)
+    if(!sheet)throw Error('元のシートが見つかりません。')
+    await addTables([sheet],true)
+  },
+  'input-source':()=>inputSource(false),
+  'edit-source':()=>inputSource(true),
+  'add-step':()=>editStep(work[side].plan.steps.length),
+  'edit-step':el=>editStep(Number(el.dataset.index)),
+  'clear-steps':()=>{work[side].plan.steps=[];return refresh()},
+  'up-step':el=>reorder(el,-1),
+  'down-step':el=>reorder(el,1),
+  'remove-step':el=>reorder(el,0),
+  side:el=>{side=el.dataset.side;return refresh()},
+  'grid-csv':()=>download('download_grid',{grid,format:'csv'},sides[side]+'.csv'),
+  'grid-xlsx':()=>download('download_grid',{grid,format:'xlsx'},sides[side]+'.xlsx'),
+  'read-recipe':()=>modal('JSON を開く',field('ファイルの種類','<select name="kind"><option value="recipe">元の表と変換手順</option><option value="job">入力 JSON（Job）</option></select>')+
+    field('JSON ファイル','<input type="file" required accept=".json" name="file">'),'開く',async form=>{
+      const file=form.get('file')
+      const value=await readJSON(file)
+      const loaded=form.get('kind')==='job'?await api('from_job',{job:value}):value
+      await api('preview',{recipe:loaded})
+      resetData(true);work=loaded;name=file.name.replace(/\.json$/i,'')
+      await refresh()
+    }),
+  'save-work':async()=>{
+    const value=recipe()
+    await api('preview',{recipe:value})
+    saveJSON(value,name+'_recipe.json')
+  },
+  'preview-job':async()=>{
+    const token=generation
+    const result=await api('preview',{recipe:recipe()})
+    if(token!==generation||s.page!=='data')return
+    preview=result
+    $('#job-preview').innerHTML=previewHTML()
+    $('#job-preview').scrollIntoView({block:'nearest'})
+  },
+  'create-job':async()=>{
+    if(!preview) return
+    const result=await api('create',{name,recipe:recipe()})
+    await s.openBook(result.id)
+    notify('新しい台帳を作成しました。')
+  },
+}
+export function dataChange(el){
+  if(el.id==='source-name'){
+    chooseSource(side,el.value)
+    return refresh()
+  }
+  if(el.dataset.mapping){
+    work[side][el.dataset.mapping]=el.value
+    invalidate()
+  }
+}
+document.addEventListener('input',({target})=>{
+  if(s.page!=='data'||!work) return
+  if(target.id==='new-name') name=target.value
+  if(target.id==='minimum') {work.query.min_yen=target.value;invalidate()}
+  if(target.id==='threshold') {work.rule.executive_at=target.value;invalidate()}
+})
