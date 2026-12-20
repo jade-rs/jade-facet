@@ -12,14 +12,14 @@ case "$law" in
     done
     exit 0
     ;;
-  decision|policy|studio|recipe|interchange|book|history|audit|checkpoint|rule_diff|table_diff)
+  decision|policy|studio|recipe|interchange|concurrency|book|history|audit|checkpoint|rule_diff|table_diff)
     script=scripts/book_driver.py
     case "$law" in
       recipe|interchange) script=scripts/studio_driver.py ;;
-      decision|policy|studio) script=scripts/${law}_driver.py ;;
+      decision|policy|studio|concurrency) script=scripts/${law}_driver.py ;;
     esac
     cargo build --quiet --locked --bin jade-facet
-    set -- python3 "$script" "$target/jade-facet" "$law"
+    set -- python3 -B "$script" "$target/jade-facet" "$law"
     ;;
   settlement|balances|transform|confirmation|suggestions|layout|allocation)
     case "$law" in
