@@ -1,0 +1,4 @@
+{
+  "query": {"min_yen": 1},
+  "rule": {"executive_at": 1000000}
+}

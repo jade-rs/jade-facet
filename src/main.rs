@@ -1,12 +1,15 @@
-use jade_facet::Job;
-use std::{env, fs, process::ExitCode};
+mod input;
+use std::{env, process::ExitCode};
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let [mode, path] = args.as_slice() else {
-        return Err("usage: jade-facet <run|report|verify> JOB.json".into());
+    let [mode, paths @ ..] = args.as_slice() else {
+        return Err(
+            "usage: jade-facet <run|report|verify> (JOB.json | CONFIG.json SALES.csv PAYMENTS.csv)"
+                .into(),
+        );
     };
-    let job: Job = serde_json::from_slice(&fs::read(path)?)?;
+    let job = input::load(paths)?;
     match mode.as_str() {
         "run" => println!("{}", serde_json::to_string_pretty(&job.run()?)?),
         "report" => println!("{}", facet_report::html(&job.run()?)),

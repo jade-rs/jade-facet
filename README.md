@@ -14,6 +14,16 @@ cargo run --locked -- verify examples/settlement.json
 
 G1 の売上 A01 と A02 は合計10万円で、入金 B01 と一致します。G2 は売上100万円に対して入金が1円不足するため、帳票に「要確認」「必要」と表示されます。
 
+## CSV の売上と入金を読み込む
+
+設定ファイルに `query` と `rule` を保存し、売上、入金の順で CSV を渡します。次のコマンドは JSON のサンプルと同じ結果を返します。
+
+```sh
+cargo run --locked -- run examples/csv/config.json examples/csv/sales.csv examples/csv/payments.csv
+```
+
+各 CSV の先頭行に `id`、`group`、`yen` を各1列ずつ指定します。列の順序は自由です。データがない場合もヘッダーは必要です。金額には桁区切りのない整数を使います。
+
 ## 入金照合の仕様
 
 [入力例](examples/settlement.json) の金額はすべて円単位の非負整数です。上限は Rust の `u64::MAX` です。未知のフィールド、空白だけの ID やグループ名、同じ表での ID 重複はエラーになります。キーは前後の空白も含めて完全一致で比較します。
