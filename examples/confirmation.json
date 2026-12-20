@@ -9,6 +9,7 @@
   "payments": [
     {"id":"B01","group":"G1","yen":100000},
     {"id":"B02","group":"G1","yen":100000},
-    {"id":"B03","group":"G1","yen":140000}
+    {"id":"B03","group":"G1","yen":140000},
+    {"id":"B04","group":"G1","yen":60000}
   ]
 }

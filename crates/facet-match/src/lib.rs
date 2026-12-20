@@ -1,3 +1,6 @@
+mod ledger;
+pub use ledger::{Ledger, Outcome};
+
 mod suggest;
 pub use suggest::{Suggestion, suggest};
 

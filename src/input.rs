@@ -27,7 +27,7 @@ pub fn load(paths: &[String]) -> Result<Job, Box<dyn Error>> {
     }
 }
 
-fn json<T: DeserializeOwned>(path: &str) -> Result<T, Box<dyn Error>> {
+pub fn json<T: DeserializeOwned>(path: &str) -> Result<T, Box<dyn Error>> {
     let bytes = fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     Ok(serde_json::from_slice(&bytes).map_err(|e| format!("{path}: {e}"))?)
 }

@@ -16,6 +16,7 @@ module confirmation {
       { payment: "B01", candidates: [single, pair] },
       { payment: "B02", candidates: [single, pair] },
       { payment: "B03", candidates: [["A02", "A03"]] },
+      { payment: "B04", candidates: [["A01"]] },
     ],
   }
   pure val first = {
@@ -23,11 +24,12 @@ module confirmation {
     remaining: [
       { payment: "B02", candidates: [single] },
       { payment: "B03", candidates: [] },
+      { payment: "B04", candidates: [] },
     ],
   }
   pure val both = {
     confirmed: first.confirmed.append({ payment: "B02", sales: single }),
-    remaining: [{ payment: "B03", candidates: [] }],
+    remaining: [{ payment: "B03", candidates: [] }, { payment: "B04", candidates: [] }],
   }
 
   action attempt(id: str, ids: List[str], result: str, snapshot: Snapshot): bool = all {
@@ -40,7 +42,7 @@ module confirmation {
       })),
       remaining: snapshot.remaining.foldl([], (rows, c) => rows.append({
         group: "G1", payment: c.payment, candidates: c.candidates,
-        paid: if (c.payment == "B03") 140000 else 100000,
+        paid: if (c.payment == "B03") 140000 else if (c.payment == "B04") 60000 else 100000,
       })),
     },
   }
@@ -53,6 +55,7 @@ module confirmation {
     .then(unchanged("B01", pair, "replayed"))
     .then(unchanged("B01", single, "rejected"))
     .then(unchanged("B03", ["A03", "A02"], "rejected"))
+    .then(unchanged("B04", ["A01"], "rejected"))
     .then(unchanged("B02", pair, "rejected"))
     .then(attempt("B02", single, "confirmed", both))
     .then(unchanged("B01", pair, "replayed"))

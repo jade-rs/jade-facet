@@ -3,12 +3,18 @@ use std::{env, process::ExitCode};
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let [mode, paths @ ..] = args.as_slice() else {
-        return Err(
-            "usage: jade-facet <run|suggest|report|verify> (JOB.json | CONFIG.json SALES.csv PAYMENTS.csv)"
-                .into(),
-        );
-    };
+    let (mode, paths) = args.split_first().ok_or(
+        "usage: jade-facet <run|suggest|report|verify|confirm CHOICES.json> (JOB.json | CONFIG.json SALES.csv PAYMENTS.csv)",
+    )?;
+    if mode == "confirm" {
+        let (selections, inputs) = paths
+            .split_first()
+            .ok_or("expected CHOICES.json and job input")?;
+        let choices: Vec<jade_facet::Choice> = input::json(selections)?;
+        let result = input::load(inputs)?.confirm(&choices)?;
+        println!("{}", serde_json::to_string_pretty(&result)?);
+        return Ok(());
+    }
     let job = input::load(paths)?;
     match mode.as_str() {
         "run" => println!("{}", serde_json::to_string_pretty(&job.run()?)?),
@@ -21,7 +27,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Some(yen) => return Err(format!("missing executive approval at {yen} yen").into()),
             None => println!("unsat: executive approval required for all amounts >= 1000000 yen"),
         },
-        _ => return Err("expected run, suggest, report or verify".into()),
+        _ => return Err("expected run, suggest, report, verify or confirm".into()),
     }
     Ok(())
 }

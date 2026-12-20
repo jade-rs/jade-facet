@@ -35,7 +35,31 @@ cargo run --locked -- suggest examples/csv/config.json examples/csv/sales.csv ex
 
 `suggest` は入金を入力順に処理します。同じ `group` で `query.min_yen` 以上の売上から、合計が入金額と一致する1〜3件の組み合わせを列挙します。1候補内で同じ行は使いません。0円の売上も条件を満たせば含みます。候補は件数の少ない順、同数なら売上の行番号の辞書順です。1入金で100候補を超えると、部分結果を出さずにエラー終了します。
 
-同じグループに複数の入金を指定できます。各入金は独立しているため、同じ売上が別の入金の候補にも現れます。候補の確定や消し込みは行いません。Rust では `facet_match::suggest(&job.query, &job.sales, &job.payments)` を呼びます。
+同じグループに複数の入金を指定できます。各入金は独立しているため、同じ売上が別の入金の候補にも現れます。`suggest` では消し込みを行いません。Rust では `facet_match::suggest(&job.query, &job.sales, &job.payments)` を呼びます。
+
+## 選んだ候補を消し込む
+
+[入金データ](examples/confirmation.json) から候補を確認し、[選択ファイル](examples/choices.json) に入金 ID と売上 ID の組み合わせを保存します。
+
+```sh
+cargo run --locked -- suggest examples/confirmation.json
+cargo run --locked -- confirm examples/choices.json examples/confirmation.json
+```
+
+B01 に A01 と A02、B02 に A03 を割り当てます。`confirmed` にはこの2件が入ります。`remaining` には B03 と B04 が残ります。どちらも売上が使用済みなので候補は空です。`executive` は各入金の役員承認の要否を示します。実際の承認は記録しません。
+
+選択ファイルは `{"payment":"B01","sales":["A01","A02"]}` 形式の要素を並べた JSON 配列です。CSV も使えます。
+
+```sh
+cargo run --locked -- confirm examples/choices.json examples/csv/config.json examples/csv/sales.csv examples/csv/payments.csv
+```
+
+この CSV 例では B02 の入金が売上より1円少ないため、2件目で失敗します。1件でも不正なら CLI は標準出力に部分結果を出さず、選択の位置と理由を標準エラーに出します。
+
+- 売上 ID の順序を変えて同じ選択を再送しても、確定行は増えません。出力は入金と売上それぞれの入力順です。
+- 候補にない組み合わせ、同じ ID の重複、確定済み入金への別の割り当て、使用済み売上の再利用を拒否します。
+- CLI は毎回入力から台帳を再構築します。元データと選択ファイルを一緒に保管してください。別の実行との間で台帳を共有しません。
+- Rust の `facet_match::Ledger::confirm` は初回に `Outcome::Confirmed`、再送に `Outcome::Replayed` を返します。拒否した場合、直前の台帳を維持します。
 
 ## 入金照合の仕様
 
@@ -60,15 +84,19 @@ cargo test --locked --workspace
 export TENKEI=/path/to/tenkei/target/debug/tenkei
 ./scripts/conform.sh
 ./scripts/conform.sh suggestions
+./scripts/conform.sh confirmation
 ```
 
 [候補探索の仕様](specs/suggestions.qnt) は売上3件の非空部分集合を列挙し、7ケースで候補の内容と順序を検査します。
+
+[消し込みの仕様](specs/confirmation.qnt) は同じ台帳に9操作を適用します。各操作の結果、確定済み明細、未確定の入金と残りの候補を比較します。
 
 仕様を変更したら Quint で履歴を再生成し、期待値の差分を確認してから照合を再実行します。
 
 ```sh
 quint test specs/settlement.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/suggestions.qnt --out-itf 'specs/{test}.itf.json'
+quint test specs/confirmation.qnt --out-itf 'specs/{test}.itf.json'
 ```
 
 この初版は照合キーを入力で指定します。グループをまたぐ探索、Excel や M 言語の取り込み、汎用決定表、PDF 出力は未対応です。
