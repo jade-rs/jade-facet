@@ -7,6 +7,50 @@ const { join } = require('node:path')
 const { createInterface } = require('node:readline')
 const { chromium } = require('playwright')
 
+async function exerciseRefresh(page) {
+  const el=selector=>page.locator(selector)
+  const action=name=>el('[data-action="'+name+'"]').first().click()
+  await page.evaluate(async()=>{
+    const root=await navigator.storage.getDirectory()
+    const write=async(name,id,amount,column='yen')=>{
+      const file=await root.getFileHandle(name+'.csv',{create:true})
+      const stream=await file.createWritable()
+      await stream.write('id,group,'+column+'\n'+id+',瀬戸物流,'+amount+'\n')
+      await stream.close()
+      return file
+    }
+    const sales=await write('sales','S1','105000')
+    const payments=await write('payments','P1','105000')
+    window.showOpenFilePicker=async()=>[payments,sales]
+    window.updateSources=async(amount,column)=>{
+      await write('sales','S1',amount)
+      await write('payments','P1',amount,column)
+      window.dispatchEvent(new Event('focus'))
+    }
+  })
+  await action('new')
+  await action('link-source')
+  await el('#auto-reload').check()
+  await action('preview-job')
+  await el('[data-action=create-job]').waitFor()
+  await page.evaluate(()=>window.updateSources('107000','dollars'))
+  await el('#link-state').getByText(/列が変更/).waitFor()
+  assert.match(await el('.grid-view').innerText(),/105000/)
+  assert.equal(await el('[data-action=create-job]').count(),0)
+  await page.evaluate(()=>window.updateSources('107000','yen'))
+  await el('.grid-view').getByText('107000').waitFor()
+  assert(await el('#auto-reload').isChecked())
+  await action('preview-job')
+  await el('[data-action=create-job]').waitFor()
+  assert.match(await el('#job-preview').innerText(),/¥107,000 ／ 入金 ¥107,000/)
+  await el('#auto-reload').uncheck()
+  await page.evaluate(()=>window.updateSources('108000','yen'))
+  assert.match(await el('.grid-view').innerText(),/107000/)
+  await action('reload-source')
+  await el('.grid-view').getByText('108000').waitFor()
+  assert.equal(await el('[data-action=create-job]').count(),0)
+}
+
 async function exercise(browser, url, dir) {
   const page = await browser.newPage({ locale:'ja-JP', viewport:{width:1360,height:920} })
   const errors=[]
@@ -189,6 +233,14 @@ async function exercise(browser, url, dir) {
     await el('#dialog .grid-view').getByText('作業費',{exact:true}).waitFor()
     assert.match(await el('#dialog .grid-view').innerText(),/60000\s+40000/)
     await el('#dialog .dialog-foot [data-action=close]').click()
+    await action('list-sources')
+    await el('#dialog [data-action=edit-source][data-source="追加分"]').click()
+    const source=el('#dialog textarea')
+    await source.fill((await source.inputValue()).replace('40,000','40,001'))
+    await submit()
+    await el('.grid-view').getByText('100001').waitFor()
+    await action('example-recipe')
+    await submit()
     await action('preview-job')
     await wait('売上 3 件 ・ 入金 3 件')
     await action('create-job')
@@ -197,6 +249,7 @@ async function exercise(browser, url, dir) {
     await el('.payments tr').filter({hasText:'B02'}).click()
     assert.match(await el('#detail').innerText(),/-1円/)
     await el('.payments tr').filter({hasText:'B01'}).click()
+    await exerciseRefresh(page)
     await action('new')
     await action('add-source')
     await el('#import-sources').setInputFiles(inputs)

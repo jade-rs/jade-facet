@@ -247,7 +247,7 @@ Rust からは `Job::diff_rule(proposed)` と `Book::diff_rule(proposed, revisio
 
 ## Quint と Tenkei で仕様を照合する
 
-[Quint 仕様](specs/)が操作と期待結果を記述し、[Tenkei](https://github.com/bokuweb/tenkei) が同じ操作を Rust API・CLI・Studio に渡して結果を比較します。ドライバーには操作だけが渡ります。履歴の再生には Rust、Z3、Python 3.10 以上と Tenkei のネイティブ CLI を使います。ITF の再生成には Quint 0.33.1 を使用しました。
+[Quint 仕様](specs/)が操作と期待結果を記述し、[Tenkei](https://github.com/bokuweb/tenkei) が同じ操作を Rust API・CLI・Studio に渡して結果を比較します。ドライバーには操作だけが渡ります。履歴の再生には Rust、Z3、Python 3.10 以上、Node.js と Tenkei のネイティブ CLI を使います。ITF の再生成には Quint 0.33.1 を使用しました。
 
 ```sh
 cargo test --locked --workspace
@@ -264,6 +264,7 @@ python3 scripts/check_specs.py --output target/tenkei-reports
 | 検証対象 | 仕様と観測点 |
 | --- | --- |
 | データ準備 | [transform](specs/transform.qnt) で表の内容と列順、[recipe](specs/recipe.qnt) で円表記の変換と再集計、[interchange](specs/interchange.qnt) で SQLite から Excel を経て再度取り込んだときの ID と金額を照合します。 |
+| 連携ファイルの更新 | [refresh](specs/refresh.qnt) でファイル内の複数シートの同時更新と、列の変更・権限切れ・シート欠落の際に更新前の表を保つことを確認します。 |
 | 照合・消込 | [settlement](specs/settlement.qnt)、[balances](specs/balances.qnt)、[suggestions](specs/suggestions.qnt)、[confirmation](specs/confirmation.qnt)、[allocation](specs/allocation.qnt) で合計、候補の内容と順序、重複、確定後に残る候補を検査します。 |
 | 保存・復元 | [book](specs/book.qnt)、[history](specs/history.qnt)、[audit](specs/audit.qnt)、[checkpoint](specs/checkpoint.qnt) で再送・取消・過去版・操作者・バックアップ照合を検査します。 |
 | 承認ルール | [decision](specs/decision.qnt)、[rule_diff](specs/rule_diff.qnt)、[table_diff](specs/table_diff.qnt)、[policy](specs/policy.qnt) で境界、違反、影響先、適用後の復元を検査します。 |

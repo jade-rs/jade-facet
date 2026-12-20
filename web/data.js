@@ -1,8 +1,9 @@
 import {
   $, state as s, esc, amount, button, tool, tag, heading, option, field,
-  modal, fail, notify, api, importFile, readJSON, saveJSON, download, empty,
+  modal, close, fail, notify, api, importFile, readJSON, saveJSON, download, empty,
   total, yen
 } from './common.js'
+import { refreshSources } from './refresh.mjs'
 
 const sides = {sales:'売上', payments:'入金'}
 const columns = {id:'ID',group:'取引先・グループ',yen:'金額（円）'}
@@ -26,6 +27,7 @@ const comparisons={eq:'等しい',ne:'等しくない',contains:'含む',ge:'以
 const EXT='.csv,.xlsx,.sqlite,.sqlite3,.db,.db3'
 let work, side, grid, preview, error, name, generation=0
 const handles = new Map()
+let automatic=false, reading=false, linkError=''
 const mapping = (source='',names=[])=>({
   plan:{source,steps:[]},
   id:names.find(n=>/^(id|売上id|入金id|伝票番号)$/i.test(n))||names[0]||'',
@@ -38,6 +40,7 @@ function chooseSource(key,source){
 }
 export function resetData(blank=false){
   generation++;handles.clear()
+  automatic=false; linkError=''
   name=blank?'新しい台帳':s.book.name+' のコピー'
   side='sales';grid=null;preview=null;error=''
   work=blank?{sources:{},sales:mapping(),payments:mapping(),query:{min_yen:1},rule:{executive_at:1000000}}:null
@@ -108,12 +111,18 @@ function prepare(){
   return `<section class="panel">
     <div class="bar"><div class="tabs">${Object.entries(sides).map(([key,text])=>`<button data-action="side" data-side="${key}" aria-pressed="${key===side}">${text}データ</button>`).join('')}</div>
     <div class="actions"><input type="file" hidden id="import-sources" accept="${EXT}">${window.showOpenFilePicker?button('link-source','ファイルを連携','link','small'):''}${button('add-source','ファイルを追加','upload','small') }${button('input-source','表を入力','edit','small')}</div></div>
+    ${handles.size?`<div class="bar linked">
+      <div><b>連携中の表　${handles.size} 件</b><p class="hint">${[...handles.keys()].map(esc).join('、')}</p></div>
+      <label class="row"><input type="checkbox" id="auto-reload" ${automatic?'checked':''}>画面に戻ったときに自動更新</label>
+      ${button('reload-source','すべて再読込','refresh','small')}
+      <span id="link-state" role="status">${esc(linkError)}</span></div>`:''}
     <div class="editor">
       <div class="flow">
+        ${sources.length?button('list-sources','元の表（'+sources.length+'）','stack','small'):''}
         ${field('使用する表',`<select id="source-name"><option value="">表を選択</option>${optionList(sources,plan.source)}</select>`)}
         ${plan.source ? `<div class="row source-tools">
           ${button('replace-source','差し替え','refresh','small') }${button('edit-source','表を編集','edit','small')}
-          ${handles.has(plan.source)?button('reload-source','再読込','refresh','small'):''}</div>`:''}
+          </div>`:''}
         <div class="rule"></div>
         <h3>変換手順 <small>${plan.steps.length}</small></h3>
         <div class="steps">${steps()}</div>
@@ -164,13 +173,12 @@ function recipe(){
   }
   return {...work,query:{min_yen:amount(work.query.min_yen,'売上の下限')},rule:{executive_at:amount(work.rule.executive_at,'承認しきい値')}}
 }
-function addTables(sheets,replace=false){
-  const target=work[side].plan.source
+function addTables(sheets,replace=''){
   if(replace && sheets.length!==1) throw Error('差し替える表を1つ選んでください。')
+  if(sheets.some(sheet=>!sheet.name.trim())) throw Error('表の名前を入力してください。')
   const added=[]
   for(const sheet of sheets){
-    let key=replace?target:sheet.name
-    if(!key.trim()) throw Error('表の名前を入力してください。')
+    let key=replace||sheet.name
     for(let i=2;!replace && Object.hasOwn(work.sources,key);i++) key=sheet.name+' ('+i+')'
     const {columns,rows}=sheet
     work.sources={...work.sources,[key]:{columns,rows}}
@@ -178,6 +186,8 @@ function addTables(sheets,replace=false){
     if(sheet.handle) handles.set(key,{handle:sheet.handle,name:sheet.name})
     added.push(key)
   }
+  linkError=''
+  if(!handles.size) automatic=false
   if(!replace && !work[side].plan.source) {
     const other=side==='sales'?'payments':'sales'
     const patterns={sales:/^(sales?|売上(?:一覧|明細)?)$/i,payments:/^(payments?|入金(?:一覧|明細)?)$/i}
@@ -195,14 +205,16 @@ async function sheetsFrom(file,handle) {
   const sheets=await importFile(file)
   return sheets.map(sheet=>({...sheet,name:/\.csv$/i.test(file.name)?file.name.slice(0,-4):sheet.name,handle}))
 }
-async function importTables(replace) {
+function importTables(replace='') {
+  const draft=work
   async function readFiles(files){
     if(!files.length) return
     const sheets=[]
     for(const [file,handle] of files) sheets.push(...await sheetsFrom(file,handle))
+    if(draft!==work)return
     if(replace && sheets.length>1){
       modal('差し替える表を選択',field('シート・テーブル',`<select name="index">${sheets.map((sh,i)=>option(i,sh.name,0)).join('')}</select>`),
-        '差し替え',form=>addTables([sheets[Number(form.get('index'))]],true))
+        '差し替え',form=>addTables([sheets[Number(form.get('index'))]],replace))
       return
     }
     await addTables(sheets,replace)
@@ -216,15 +228,15 @@ function csvText(g) {
   const cell=c=>/[",\n\r]/.test(c)?'"'+c.replaceAll('"','""')+'"':c
   return [g.columns,...g.rows].map(row=>row.map(cell).join(',')).join('\n')
 }
-function inputSource(edit){
-  const source=work[side].plan.source
-  const previous=edit?csvText(work.sources[source]):'id,group,yen\n'
-  modal(edit?'元の表を編集':'表を入力',field('表の名前',`<input name="name" value="${esc(edit?source:sides[side])}" ${edit?'readonly':''} required>`)+
+function inputSource(source=''){
+  const previous=source?csvText(work.sources[source]):'id,group,yen\n'
+  modal(source?'元の表を編集':'表を入力',field('表の名前',`<input name="name" value="${esc(source||sides[side])}" ${source?'readonly':''} required>`)+
     field('見出しを含む CSV',`<textarea class="source" name="csv" required>${esc(previous)}</textarea>`)+
+    (handles.has(source)?'<p class="hint">編集を反映するとこの表のファイル連携を解除します。</p>':'')+
     '<p class="hint">例　A01,青葉商店,60000</p>','反映する',async form=>{
       const [sheet]=await importFile(new File([form.get('csv')],'table.csv'))
       sheet.name=form.get('name')
-      await addTables([sheet],edit)
+      await addTables([sheet],source)
     })
 }
 
@@ -277,6 +289,55 @@ function reorder(el,delta) {
   return refresh()
 }
 
+function showSources(){
+  const list=Object.entries(work.sources).map(([key,source])=>{
+    const attr=`data-source="${esc(key)}"`
+    return `<div class="pair book-line"><div><b>${esc(key)}</b>
+      <small>${source.rows.length} 行 ・ ${source.columns.length} 列 ${handles.has(key)?'・ 連携中':''}</small></div>
+      <div class="actions">${button('edit-source','表を編集','edit','small',attr)}
+      ${button('replace-source','差し替え','refresh','small',attr)}</div></div>`
+  }).join('')
+  modal('元の表',list+'<p class="hint">結合や追加で参照する表も変更できます。保存済みの台帳には影響しません。</p>')
+}
+
+async function reloadSources(auto=false){
+  if(reading||s.page!=='data'||!handles.size||$('#dialog[open]')) return
+  const token=generation
+  const current=()=>token===generation && s.page==='data' && (!auto||automatic)
+  reading=true
+  $('#link-state').textContent='更新を確認しています…'
+  try {
+    const next=await refreshSources(work.sources,new Map(handles),async handle=>sheetsFrom(await handle.getFile(),handle))
+    if(!current()) return
+    if(next===work.sources){
+      linkError=''
+      if(!auto) notify('連携元の表に変更はありません。')
+      return
+    }
+    for(const key of Object.keys(sides)){
+      const plan=work[key].plan
+      if(plan.source) await api('transform',{sources:next,plan})
+      if(!current()) return
+    }
+    if(preview) await api('preview',{recipe:{...recipe(),sources:next}})
+    if(!current()||$('#dialog[open]'))return
+    work.sources=next
+    linkError=''
+    await refresh()
+    notify('連携元の変更を反映しました。作成前にもう一度集計してください。')
+  } catch(e) {
+    if(!current()) return
+    invalidate()
+    linkError='更新できなかったため前の表を表示しています。'+e.message
+  } finally {
+    reading=false
+    const status=$('#link-state')
+    if(status)status.textContent=linkError
+  }
+}
+
+window.addEventListener('focus',()=>{if(automatic) reloadSources(true).catch(fail)})
+
 export const dataActions={
   'example-recipe':()=>modal('店舗別の売上と入金を試す',
     '<p>4つの表を使い、金額の変換、ピボット、集計、取引先との結合などを順に確認できます。各手順の虫眼鏡で途中の結果を表示します。</p><p class="hint">編集中の表と手順を例に置き換えます。保存した台帳は変わりません。</p>',
@@ -294,25 +355,26 @@ export const dataActions={
     modal('手順 '+count+'　'+ops[plan.steps[count-1].op][0],
       '<p class="hint">'+result.rows.length+' 行 ・ '+result.columns.length+' 列'+(result.rows.length>12?'（先頭12行）':'')+'</p>'+gridTable(result))
   },
-  'add-source':()=>importTables(false),
-  'replace-source':()=>importTables(true),
+  'list-sources':showSources,
+  'add-source':()=>importTables(),
+  'replace-source':el=>{
+    close()
+    importTables(el.dataset.source||work[side].plan.source)
+  },
   'link-source':async()=>{
-    let file
-    try { [file]=await window.showOpenFilePicker({types:[{description:'表データ',accept:{'application/octet-stream':EXT.split(',')}}]}) }
+    const draft=work
+    let files
+    try { files=await window.showOpenFilePicker({multiple:true,types:[{description:'表データ',accept:{'application/octet-stream':EXT.split(',')}}]}) }
     catch(e){if(e.name==='AbortError')return;throw e}
-    const sheets=await sheetsFrom(await file.getFile(),file)
+    const sheets=[]
+    for(const file of files) sheets.push(...await sheetsFrom(await file.getFile(),file))
+    if(draft!==work) return
     await addTables(sheets)
-    notify('再読込でファイルの変更を反映できます。')
+    notify('連携したファイルを再読込できます。自動更新はチェックを入れると有効になります。')
   },
-  'reload-source':async()=>{
-    const source=work[side].plan.source
-    const {handle,name}=handles.get(source)
-    const sheet=(await sheetsFrom(await handle.getFile(),handle)).find(sh=>sh.name===name)
-    if(!sheet)throw Error('元のシートが見つかりません。')
-    await addTables([sheet],true)
-  },
-  'input-source':()=>inputSource(false),
-  'edit-source':()=>inputSource(true),
+  'reload-source':()=>reloadSources(),
+  'input-source':()=>inputSource(),
+  'edit-source':el=>inputSource(el.dataset.source||work[side].plan.source),
   'add-step':()=>editStep(work[side].plan.steps.length),
   'edit-step':el=>editStep(Number(el.dataset.index)),
   'clear-steps':()=>{work[side].plan.steps=[];return refresh()},
@@ -337,6 +399,7 @@ export const dataActions={
     saveJSON(value,name+'_recipe.json')
   },
   'preview-job':async()=>{
+    if(reading) throw Error('連携元の更新が完了してから集計してください。')
     const token=generation
     const result=await api('preview',{recipe:recipe()})
     if(token!==generation||s.page!=='data')return
@@ -345,6 +408,7 @@ export const dataActions={
     $('#job-preview').scrollIntoView({block:'nearest'})
   },
   'create-job':async()=>{
+    if(reading) throw Error('連携元の更新が完了してから台帳を作成してください。')
     if(!preview) return
     const result=await api('create',{name,recipe:recipe()})
     await s.openBook(result.id)
@@ -352,6 +416,7 @@ export const dataActions={
   },
 }
 export function dataChange(el){
+  if(el.id==='auto-reload') automatic=el.checked
   if(el.id==='source-name'){
     const source=el.value
     const change=()=>{chooseSource(side,source);return refresh()}
