@@ -10,7 +10,7 @@ Mac では [Facet.command](Facet.command) をダブルクリックします。�
 cargo run --locked -- studio --open
 ```
 
-初回に売上13件・入金8件のサンプルが開きます。上の「操作者を設定」で、以後の操作に名前を残せます。[操作ガイド](docs/studio.md) に最初の一巡とファイルの保存方法をまとめています。
+初回に売上13件・入金8件のサンプルが開きます。左下の「操作者を設定」で、以後の操作に名前を残せます。⌘K または Ctrl+K で画面、台帳、取引先、ID を検索できます。[操作ガイド](docs/studio.md) に最初の一巡とファイルの保存方法をまとめています。
 
 | 画面 | まず試すこと |
 | --- | --- |
@@ -25,6 +25,10 @@ cargo run --locked -- studio --open
 Studio は `127.0.0.1` の空きポートで起動します。ターミナルに URL が表示されます。終了は Control+C です。既定の保存先は `facet-data/` です。台帳・元データ・バックアップは平文です。使用するフォルダは `studio DIR --port 7788 --open` のように指定できます。
 
 「新規台帳」から [CSV・Excel・SQLite](docs/formats.md) を取り込めます。入力前の表と変換手順、決定表、帳票の設定は JSON に保存して再利用できます。承認の要否を判定し、実際の承認依頼や署名は扱いません。
+
+### Mac 用 ZIP を作る
+
+macOS で Xcode Command Line Tools、Rust、Python 3、Homebrew の Z3 が使える場合は `python3 scripts/package_macos.py` でこの Mac と同じ CPU 向けの ZIP を作れます。`dist/` にできた ZIP を展開して `Facet.command` を開きます。Studio と検証用の Z3、サンプル、ガイドを同梱します。台帳は含めません。配布用の署名・公証は行いません。
 
 ## CLI で試す
 
@@ -265,6 +269,7 @@ python3 scripts/check_specs.py --output target/tenkei-reports
 | --- | --- |
 | データ準備 | [transform](specs/transform.qnt) で表の内容と列順、[recipe](specs/recipe.qnt) で円表記の変換と再集計、[interchange](specs/interchange.qnt) で SQLite から Excel を経て再度取り込んだときの ID と金額を照合します。 |
 | 連携ファイルの更新 | [refresh](specs/refresh.qnt) でファイル内の複数シートの同時更新と、列の変更・権限切れ・シート欠落の際に更新前の表を保つことを確認します。 |
+| 入金一覧の操作 | [selection](specs/selection.qnt) で検索、絞り込み、候補選択、ページをまたぐ移動を行い、表示中の入金と候補をブラウザと同じモジュールで照合します。 |
 | 照合・消込 | [settlement](specs/settlement.qnt)、[balances](specs/balances.qnt)、[suggestions](specs/suggestions.qnt)、[confirmation](specs/confirmation.qnt)、[allocation](specs/allocation.qnt) で合計、候補の内容と順序、重複、確定後に残る候補を検査します。 |
 | 保存・復元 | [book](specs/book.qnt)、[history](specs/history.qnt)、[audit](specs/audit.qnt)、[checkpoint](specs/checkpoint.qnt) で再送・取消・過去版・操作者・バックアップ照合を検査します。 |
 | 承認ルール | [decision](specs/decision.qnt)、[rule_diff](specs/rule_diff.qnt)、[table_diff](specs/table_diff.qnt)、[policy](specs/policy.qnt) で境界、違反、影響先、適用後の復元を検査します。 |
@@ -295,4 +300,4 @@ target/browser/node_modules/.bin/playwright install chromium
 NODE_PATH="$PWD/target/browser/node_modules" node scripts/studio_smoke.cjs "${CARGO_TARGET_DIR:-target}/debug/jade-facet"
 ```
 
-既存の Chrome を使う場合は実行ファイルを `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` に設定できます。[ブラウザテスト](scripts/studio_smoke.cjs) は一時台帳で複数画面の競合、決定表の検証、帳票のファイル内容、バックアップの復元、CSV・Excel・SQLite 取り込みとモバイル幅の操作を確認します。
+既存の Chrome を使う場合は実行ファイルを `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` に設定できます。[ブラウザテスト](scripts/studio_smoke.cjs) は一時台帳で複数画面の競合、決定表の検証、帳票のファイル内容、バックアップの復元、CSV・Excel・SQLite の取り込みを確認します。キーボード移動、検索、配色の切り替え、ファイルのドロップ、モバイル幅の詳細画面も対象です。

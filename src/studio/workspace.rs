@@ -12,7 +12,7 @@ use std::{
 #[derive(Deserialize, Serialize)]
 pub struct Summary {
     pub name: String,
-    created: u128,
+    pub created: u128,
 }
 
 pub fn initialize(root: &Path) -> Result<()> {

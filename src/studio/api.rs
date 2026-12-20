@@ -135,7 +135,7 @@ pub(super) fn handle(root: &Path, body: &[u8]) -> Result<Response> {
         Request::Home => {
             let books = workspace::list(root)?
                 .into_iter()
-                .map(|(id, s)| json!({"id":id,"name":s.name}))
+                .map(|(id, s)| json!({"id":id,"name":s.name,"created":s.created}))
                 .collect::<Vec<_>>();
             let sample: Job = serde_json::from_str(include_str!("../../examples/studio.json"))?;
             let table: Table =

@@ -3,15 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <title>Jade Facet</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <a class="skip" href="#main">本文へ移動</a>
+  <a class="skip" href="#main" data-action="skip">本文へ移動</a>
   <div id="app"><p class="boot">台帳を読み込んでいます…</p></div>
+  <dialog id="palette" aria-label="移動先を検索"></dialog>
+  <dialog id="sheet-detail" aria-label="入金の詳細"></dialog>
   <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
   <div id="toast" role="status" aria-live="polite" hidden></div>
   <noscript>Facet を利用するには JavaScript を有効にしてください。</noscript>
