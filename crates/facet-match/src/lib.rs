@@ -1,3 +1,6 @@
+mod suggest;
+pub use suggest::{Suggestion, suggest};
+
 use facet_query::{Entry, Group};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
@@ -28,14 +31,8 @@ pub fn reconcile(sales: &[Group], payments: &[Entry]) -> Result<Vec<Settlement>,
             return Err(format!("duplicate sale group: {}", sale.group));
         }
     }
-    let mut payment_ids = HashSet::new();
+    validate_payments(payments)?;
     for payment in payments {
-        if payment.group.trim().is_empty() || payment.id.trim().is_empty() {
-            return Err("payment id and group must be nonblank".into());
-        }
-        if !payment_ids.insert(&payment.id) {
-            return Err(format!("duplicate payment id: {}", payment.id));
-        }
         let (_, slot) = groups.entry(&payment.group).or_default();
         if slot.replace(payment).is_some() {
             return Err(format!("multiple payments for group {}", payment.group));
@@ -52,6 +49,19 @@ pub fn reconcile(sales: &[Group], payments: &[Entry]) -> Result<Vec<Settlement>,
             matched: matches!((sale, payment), (Some(s), Some(p)) if s.yen == p.yen),
         })
         .collect())
+}
+
+fn validate_payments(payments: &[Entry]) -> Result<(), String> {
+    let mut payment_ids = HashSet::new();
+    for payment in payments {
+        if payment.group.trim().is_empty() || payment.id.trim().is_empty() {
+            return Err("payment id and group must be nonblank".into());
+        }
+        if !payment_ids.insert(&payment.id) {
+            return Err(format!("duplicate payment id: {}", payment.id));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

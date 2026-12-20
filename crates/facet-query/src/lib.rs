@@ -23,9 +23,11 @@ pub struct Group {
 }
 
 impl Query {
-    pub fn execute(&self, sales: &[Entry]) -> Result<Vec<Group>, String> {
+    pub fn select<'a>(
+        &self,
+        sales: &'a [Entry],
+    ) -> Result<impl Iterator<Item = &'a Entry>, String> {
         let mut seen = HashSet::new();
-        let mut groups = BTreeMap::new();
         for sale in sales {
             if sale.id.trim().is_empty() || sale.group.trim().is_empty() {
                 return Err("sale id and group must be nonblank".into());
@@ -33,9 +35,14 @@ impl Query {
             if !seen.insert(&sale.id) {
                 return Err(format!("duplicate sale id: {}", sale.id));
             }
-            if sale.yen < self.min_yen {
-                continue;
-            }
+        }
+        let minimum = self.min_yen;
+        Ok(sales.iter().filter(move |sale| sale.yen >= minimum))
+    }
+
+    pub fn execute(&self, sales: &[Entry]) -> Result<Vec<Group>, String> {
+        let mut groups = BTreeMap::new();
+        for sale in self.select(sales)? {
             let group = groups.entry(&sale.group).or_insert_with(|| Group {
                 group: sale.group.clone(),
                 ids: Vec::new(),

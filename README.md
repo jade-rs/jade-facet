@@ -24,6 +24,19 @@ cargo run --locked -- run examples/csv/config.json examples/csv/sales.csv exampl
 
 各 CSV の先頭行に `id`、`group`、`yen` を各1列ずつ指定します。列の順序は自由です。データがない場合もヘッダーは必要です。金額には桁区切りのない整数を使います。
 
+## 入金ごとに売上の候補を探す
+
+```sh
+cargo run --locked -- suggest examples/suggestions.json
+cargo run --locked -- suggest examples/csv/config.json examples/csv/sales.csv examples/csv/payments.csv
+```
+
+[候補探索の例](examples/suggestions.json) では、入金 B01 の10万円に対して `[["A03"], ["A01", "A02"]]` が返ります。B02 の20万円には3件すべてが必要です。B03 の99,999円には候補がありません。
+
+`suggest` は入金を入力順に処理します。同じ `group` で `query.min_yen` 以上の売上から、合計が入金額と一致する1〜3件の組み合わせを列挙します。1候補内で同じ行は使いません。0円の売上も条件を満たせば含みます。候補は件数の少ない順、同数なら売上の行番号の辞書順です。1入金で100候補を超えると、部分結果を出さずにエラー終了します。
+
+同じグループに複数の入金を指定できます。各入金は独立しているため、同じ売上が別の入金の候補にも現れます。候補の確定や消し込みは行いません。Rust では `facet_match::suggest(&job.query, &job.sales, &job.payments)` を呼びます。
+
 ## 入金照合の仕様
 
 [入力例](examples/settlement.json) の金額はすべて円単位の非負整数です。上限は Rust の `u64::MAX` です。未知のフィールド、空白だけの ID やグループ名、同じ表での ID 重複はエラーになります。キーは前後の空白も含めて完全一致で比較します。
@@ -31,7 +44,7 @@ cargo run --locked -- run examples/csv/config.json examples/csv/sales.csv exampl
 | 処理 | 契約 |
 | --- | --- |
 | facet-query | 全売上の ID を検査し、各明細の金額が `query.min_yen` 以上のものを残します。`group` ごとに合計し、オーバーフロー時は処理を中止します。 |
-| facet-match | 売上集計と入金の両方に現れるキーと片方だけのキーを辞書順に出します。グループ内の売上 ID は入力順です。入金は各グループ最大1件です。両側が存在し、金額が等しいときだけ `matched` が真になります。欠けた側の金額は0、売上 ID は空配列、入金 ID は null です。 |
+| facet-match | 売上集計と入金の両方に現れるキーと片方だけのキーを辞書順に出します。グループ内の売上 ID は入力順です。`run` と `report` の入金は各グループ最大1件です。両側が存在し、金額が等しいときだけ `matched` が真になります。欠けた側の金額は0、売上 ID は空配列、入金 ID は null です。 |
 | facet-rules | 照合結果にかかわらず、集計後の売上額が `rule.executive_at` 以上なら `executive` が真になります。 |
 | facet-report | 同じ判定結果を JSON と日本語の HTML 帳票で共有します。HTML では ID やキーをテキストとしてエスケープします。 |
 | facet-verify | `verify` は売上額が100万円以上で承認を省略できる入力を Z3 で探します。反例があれば最小金額を表示し、エラー終了します。 |
@@ -44,13 +57,18 @@ cargo run --locked -- run examples/csv/config.json examples/csv/sales.csv exampl
 
 ```sh
 cargo test --locked --workspace
-TENKEI=/path/to/tenkei/target/debug/tenkei ./scripts/conform.sh
+export TENKEI=/path/to/tenkei/target/debug/tenkei
+./scripts/conform.sh
+./scripts/conform.sh suggestions
 ```
+
+[候補探索の仕様](specs/suggestions.qnt) は売上3件の非空部分集合を列挙し、7ケースで候補の内容と順序を検査します。
 
 仕様を変更したら Quint で履歴を再生成し、期待値の差分を確認してから照合を再実行します。
 
 ```sh
 quint test specs/settlement.qnt --out-itf 'specs/{test}.itf.json'
+quint test specs/suggestions.qnt --out-itf 'specs/{test}.itf.json'
 ```
 
-この初版は照合キーを入力で指定します。金額からの候補探索、Excel や M 言語の取り込み、汎用決定表、PDF 出力は未対応です。
+この初版は照合キーを入力で指定します。グループをまたぐ探索、Excel や M 言語の取り込み、汎用決定表、PDF 出力は未対応です。
