@@ -1,0 +1,121 @@
+"""Exercise the real HTTP server, disk persistence and downloaded report per trace."""
+import csv
+import io
+import json
+import subprocess
+import sys
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+
+@contextmanager
+def server(directory):
+    with subprocess.Popen([sys.argv[1], "studio", directory, "--port", "0"],
+                          stdout=subprocess.PIPE, text=True) as child:
+        try:
+            url = child.stdout.readline().strip()
+            if not url.startswith("http://127.0.0.1:"):
+                raise RuntimeError(f"failed to start studio: {url}")
+            yield url.rstrip("/")
+        finally:
+            child.terminate()
+            child.wait(timeout=10)
+
+
+def request(url, path, body, content_type="application/json"):
+    headers = {"Content-Type": content_type, "Origin": url, "X-Facet": "studio"}
+    with urlopen(Request(url + path, data=body, headers=headers), timeout=20) as response:
+        return response.read()
+
+
+def api(url, op, **params):
+    raw = request(url, "/api", json.dumps({"op": op, **params}).encode())
+    return raw if op == "export" else json.loads(raw)
+
+
+def create(url):
+    def source(lines):
+        sheets = json.loads(request(url, "/import/csv", lines.encode(), "text/csv"))
+        if len(sheets) != 1:
+            raise ValueError("expected one CSV table")
+        return {field: sheets[0][field] for field in ("columns", "rows")}
+
+    def mapping(name, steps):
+        return {"plan": {"source": name, "steps": steps}, "id": "id", "group": "group", "yen": "yen"}
+
+    sales = source("id,group,yen\nA01, G1,60000\nA02,G1,40000\nA03,G1,1\n")
+    payments = source("id,group,yen\nB01,G1,100000\n")
+    steps = [{"op": "trim", "column": "group"},
+             {"op": "filter", "column": "yen", "comparison": "ge", "value": "2"}]
+    recipe = {"sources": {"s": sales, "p": payments}, "sales": mapping("s", steps),
+              "payments": mapping("p", []), "query": {"min_yen": 0},
+              "rule": {"executive_at": 100000}}
+    return api(url, "create", name="照合テスト", recipe=recipe)["id"]
+
+
+def run(commands, directory):
+    results = []
+    book = None
+    while commands:
+        with server(directory) as url:
+            while commands:
+                command = commands.pop(0)
+                op = command["op"]
+                rev = command["revision"]
+                accepted = True
+                if op == "import":
+                    book = create(url)
+                elif op == "recover":
+                    copy = api(url, "backup", id=book)
+                    saved = api(url, "recover", name="コピー", book=copy)["id"]
+                    if saved == book or api(url, "check", id=saved, book=copy)["checked_through"] != rev:
+                        raise ValueError("recovery did not create a separate verified book")
+                    book = saved
+                elif op == "report":
+                    raw = api(url, op="export", id=book, revision=rev, scope="confirmed", format="csv")
+                    rows = list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))))
+                    if len(rows) != 1 or rows[0]["入金ID"] != "B01":
+                        raise ValueError("missing confirmed payment in report")
+                elif op != "restart":
+                    match op:
+                        case "confirm":
+                            change = {"action": op, "choices": [{"payment": "B01", "sales": ["A01", "A02"]}]}
+                        case "policy":
+                            change = {"action": op, "table": json.loads(Path("examples/approval-table.json").read_text())}
+                        case "cancel":
+                            change = {"action": op, "payment": "B01"}
+                        case "restore":
+                            change = {"action": op, "target": 1}
+                        case _:
+                            raise ValueError(op)
+                    try:
+                        api(url, "update", id=book, revision=rev, actor="Test", change=change)
+                    except HTTPError as error:
+                        if error.code not in (409, 422):
+                            raise
+                        accepted = False
+                data = api(url, "load", id=book)
+                view = data["view"]
+                group, = data["groups"]
+                decisions = [row["executive"] for row in view["confirmed"]]
+                if op == "report":
+                    decisions = [{"必要": True, "不要": False}[row["役員承認"]] for row in rows]
+                results.append({
+                    "accepted": accepted, "revision": view["revision"],
+                    "entries": len(data["history"]["entries"]),
+                    "due": group["due"], "paid": group["paid"], "rule": group["rule_id"],
+                    "confirmed": [row["payment"] for row in view["confirmed"]],
+                    "approval": decisions,
+                    "available": [row["payment"] for row in view["remaining"] if row["candidates"]],
+                })
+                if commands and commands[0]["op"] == "restart":
+                    break
+    return results
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as work:
+        json.dump(run(json.load(sys.stdin), work), sys.stdout)
