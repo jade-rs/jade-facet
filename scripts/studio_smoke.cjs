@@ -1,4 +1,3 @@
-// Run against a scratch book, never the normal Studio data directory.
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const { once } = require('node:events')

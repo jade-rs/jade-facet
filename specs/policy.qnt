@@ -1,11 +1,11 @@
 module policy {
-  // Both choices settle exactly 100000 yen. Only "approval" waives approval.
   type Snapshot = { table: str, confirmed: bool }
   var command: { op: str, revision: int, table: str, target: int }
   var observation: {
     accepted: bool, revision: int, table: str, executive: List[bool], versions: List[Snapshot]
   }
 
+  pure val confirmedYen = [60000 + 40000, 100000]
   pure val initial = { table: "threshold", confirmed: false }
 
   action init = all {
@@ -23,12 +23,13 @@ module policy {
       else if (op == "set-table") { ...current, table: table }
       else { ...current, confirmed: true }
     val versions = if (updated == current) observation.versions else observation.versions.append(updated)
-    val required = updated.table != "approval"
+    val matchedThreshold = if (updated.table == "approval") 1000000 else 100000
     all {
       command' = { op: op, revision: rev, table: table, target: target },
       observation' = {
         accepted: valid, revision: versions.length() - 1, table: updated.table,
-        executive: if (updated.confirmed) [required, required] else [], versions: versions,
+        executive: if (updated.confirmed)
+          [confirmedYen[0] >= matchedThreshold, confirmedYen[1] >= matchedThreshold] else [], versions: versions,
       },
     }
   }

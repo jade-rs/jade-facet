@@ -2,11 +2,13 @@
 set -eu
 cd "$(dirname "$0")/.."
 law=${1-settlement}
+target=${CARGO_TARGET_DIR:-target}/debug
+
 case "$law" in
   all)
     for trace in specs/*Test.itf.json; do
       name=${trace##*/}
-      "$0" "${name%Test.itf.json}"
+      ./scripts/conform.sh "${name%Test.itf.json}"
     done
     exit 0
     ;;
@@ -15,15 +17,23 @@ case "$law" in
     case "$law" in
       decision|policy|studio) script=scripts/${law}_driver.py ;;
     esac
-    cargo build --locked --bin jade-facet
-    exec "${TENKEI:-tenkei}" conform "facet.$law" --trace "specs/${law}Test.itf.json" -- python3 "$script" "${CARGO_TARGET_DIR:-target}/debug/jade-facet" "$law"
+    cargo build --quiet --locked --bin jade-facet
+    set -- python3 "$script" "$target/jade-facet" "$law"
     ;;
-  settlement) driver=driver ;;
-  balances) driver=balances_driver ;;
-  transform) driver=query_driver ;;
-  confirmation) driver=confirmation_driver ;;
-  suggestions) driver=suggestions_driver ;;
-  *) echo "usage: $0 [all|settlement|balances|transform|policy|studio|suggestions|confirmation|decision|book|history|audit|checkpoint|rule_diff|table_diff]" >&2; exit 2 ;;
+  settlement|balances|transform|confirmation|suggestions)
+    case "$law" in
+      settlement) driver=driver ;;
+      transform) driver=query_driver ;;
+      *) driver=${law}_driver ;;
+    esac
+    cargo build --quiet --locked --example "$driver"
+    set -- "$target/examples/$driver"
+    ;;
+  *) echo "unknown specification: $law (run ./scripts/conform.sh all)" >&2; exit 2 ;;
 esac
-cargo build --locked --example "$driver"
-"${TENKEI:-tenkei}" conform "facet.$law" --trace "specs/${law}Test.itf.json" -- "${CARGO_TARGET_DIR:-target}/debug/examples/$driver"
+if [ -n "${TENKEI_BASE:-}" ] && [ -f "$TENKEI_BASE/$law.json" ]; then
+  set -- --coverage-base "$TENKEI_BASE/$law.json" -- "$@"
+else
+  set -- -- "$@"
+fi
+exec "${TENKEI:-tenkei}" conform "facet.$law" --trace "specs/${law}Test.itf.json" "$@"

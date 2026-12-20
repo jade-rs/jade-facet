@@ -176,7 +176,6 @@ impl Grid {
     }
 }
 
-// Charge repeated cells before copying them, including when one input row has many matches.
 struct Output {
     grid: Grid,
     bytes: usize,

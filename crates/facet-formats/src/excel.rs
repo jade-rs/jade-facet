@@ -11,7 +11,6 @@ fn check_archive(bytes: &[u8]) -> Result<(), Box<dyn Error>> {
     if archive.len() > 1024 {
         return Err("Excel ファイルの構成要素が多すぎます".into());
     }
-    // Count actual expanded bytes before handing the archive to the XML reader.
     let mut remaining = 32 * 1024 * 1024;
     for index in 0..archive.len() {
         let entry = archive.by_index(index)?;
