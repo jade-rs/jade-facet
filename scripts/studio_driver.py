@@ -56,6 +56,34 @@ def create(url):
     return api(url, "create", name="照合テスト", recipe=recipe)["id"]
 
 
+def recipe(commands, directory):
+    observations = []
+    with server(directory) as url:
+        sample = json.loads(Path("examples/recipe.json").read_text())
+        saved = api(url, "home")["books"]
+        for command in commands:
+            sample["sources"]["売上一覧"]["rows"][0][2] = command["amount"]
+            sample["sources"]["追加分"]["rows"][0][2] = command["extra"]
+            try:
+                output = api(url, "preview", recipe=sample)
+            except HTTPError as error:
+                if error.code != 422:
+                    raise
+                observations.append({"ok": False, "due": 0, "matches": [], "approvals": []})
+                continue
+            rows = output["job"]["sales"]
+            payment = next(p for p in output["remaining"] if p["payment"] == "B01")
+            observations.append({
+                "ok": True, "due": next(row["yen"] for row in rows if row["id"] == "01"),
+                "matches": [sale for ids in payment["candidates"] for sale in ids],
+                "approvals": sorted(sale for row in output["groups"] if row["executive"]
+                                    for sale in row["sales"]),
+            })
+        if api(url, "home")["books"] != saved:
+            raise ValueError("preview created a book")
+    return observations
+
+
 def run(commands, directory):
     results = []
     book = None
@@ -118,4 +146,5 @@ def run(commands, directory):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
-        json.dump(run(json.load(sys.stdin), work), sys.stdout)
+        driver = recipe if sys.argv[2:] == ["recipe"] else run
+        json.dump(driver(json.load(sys.stdin), work), sys.stdout)
