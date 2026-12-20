@@ -8,7 +8,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "usage: jade-facet book ... | jade-facet <run|suggest|report|verify|confirm CHOICES.json> (JOB.json | CONFIG.json SALES.csv PAYMENTS.csv)",
     )?;
     if mode == "book" {
-        println!("{}", serde_json::to_string_pretty(&storage::run(paths)?)?);
+        println!("{}", storage::run(paths)?);
         return Ok(());
     }
     if mode == "confirm" {

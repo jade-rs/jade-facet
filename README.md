@@ -74,11 +74,29 @@ cargo run --locked -- book show target/demo-book
 
 初期版は0です。B01 と B02 をまとめて確定すると版が1に進みます。B01 を取り消すと版は2になり、B02 は確定済みのままです。A01 と A02 が解放され、B04 に A01 を割り当てられます。
 
-`book init` には JSON の代わりに設定ファイル、売上 CSV、入金 CSV の3パスも渡せます。初期化時の入力と確定した選択を `book.json` に平文で保存します。元ファイルの変更は反映しません。履歴や取り消し前の版は保存しません。
+`book init` には JSON の代わりに設定ファイル、売上 CSV、入金 CSV の3パスも渡せます。初期化時の入力と各版の確定内容を `book.json` に平文で保存します。元ファイルの変更は反映しません。
 
 - 更新には `book show` が返す `revision` を指定します。現在の版で同じ確定を繰り返しても版は進みません。古い版、未確定の入金の取り消し、空の選択、競合する選択は拒否します。
 - 同じ台帳への更新は `book.lock` で排他制御し、一時ファイルを書き終えてから台帳を置き換えます。操作中に応答が途切れたら、`book show` で保存状態を確認してください。古い操作の版番号だけを差し替えて再送すると、後から確定した内容を取り消すおそれがあります。
 - Rust では `jade_facet::book::Book` の `confirm`、`cancel`、`view` を使います。ファイルの保存とロックは CLI が担当します。
+
+## 変更履歴を確認して過去の状態を復元する
+
+上の例で B01 を取り消した直後の台帳を使います。現在の版は2です。
+
+```sh
+cargo run --locked -- book history target/demo-book
+cargo run --locked -- book show target/demo-book 1
+cargo run --locked -- book restore target/demo-book 2 1
+```
+
+`history` は参照可能な最初の版を `base_revision` に、その後の変更を `entries` に返します。各変更には版番号、操作名、変更後の確定一覧が含まれます。復元の場合は復元元の版も `source_revision` に記録します。`show DIR REV` は指定した版の確定内容と残りの候補を表示します。
+
+`restore DIR 現在の版 復元元の版` は台帳全体の確定内容を復元します。例では B01 と B02 が確定した状態を版3として保存し、版2も引き続き参照できます。復元元が現在と同じ内容なら版は進みません。現在の版が古い場合や復元元が存在しない場合は更新を拒否します。
+
+旧形式の台帳は、保存されている版から履歴を開始します。それ以前の版は復元できません。履歴は台帳と同じファイルに保存するため、版数と確定件数に応じて容量が増えます。操作した人や時刻は記録せず、ファイルを失うと履歴も失われます。
+
+Rust API では `Book::history`、`Book::at`、`Book::restore` を使います。
 
 ## 入金照合の仕様
 
@@ -105,6 +123,7 @@ export TENKEI=/path/to/tenkei/target/debug/tenkei
 ./scripts/conform.sh suggestions
 ./scripts/conform.sh confirmation
 ./scripts/conform.sh book
+./scripts/conform.sh history
 ```
 
 [候補探索の仕様](specs/suggestions.qnt) は売上3件の非空部分集合を列挙し、7ケースで候補の内容と順序を検査します。
@@ -113,6 +132,8 @@ export TENKEI=/path/to/tenkei/target/debug/tenkei
 
 [保存と取り消しの仕様](specs/book.qnt) は12操作の履歴です。[ドライバー](scripts/book_driver.py) は Python 3.10 以上で CLI を呼び出し、毎回別プロセスで台帳を読み直します。成功可否、版番号、確定した組み合わせ、候補がある入金 ID を照合します。
 
+[履歴の仕様](specs/history.qnt) は12操作で、確定件数が同じ別の割り当てへの復元、古い版の拒否、復元済みの版からの再復元を検査します。最後に各版を読み直し、当時の出力と比較します。
+
 仕様を変更したら Quint で履歴を再生成し、期待値の差分を確認してから照合を再実行します。
 
 ```sh
@@ -120,6 +141,7 @@ quint test specs/settlement.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/suggestions.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/confirmation.qnt --out-itf 'specs/{test}.itf.json'
 quint test specs/book.qnt --out-itf 'specs/{test}.itf.json'
+quint test specs/history.qnt --out-itf 'specs/{test}.itf.json'
 ```
 
 この初版は照合キーを入力で指定します。グループをまたぐ探索、Excel や M 言語の取り込み、汎用決定表、PDF 出力は未対応です。

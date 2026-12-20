@@ -3,14 +3,14 @@ set -eu
 cd "$(dirname "$0")/.."
 law=${1-settlement}
 case "$law" in
-  book)
+  book|history)
     cargo build --locked --bin jade-facet
-    exec "${TENKEI:-tenkei}" conform facet.book --trace specs/bookTest.itf.json -- python3 scripts/book_driver.py "${CARGO_TARGET_DIR:-target}/debug/jade-facet"
+    exec "${TENKEI:-tenkei}" conform "facet.$law" --trace "specs/${law}Test.itf.json" -- python3 scripts/book_driver.py "${CARGO_TARGET_DIR:-target}/debug/jade-facet"
     ;;
   settlement) driver=driver ;;
   confirmation) driver=confirmation_driver ;;
   suggestions) driver=suggestions_driver ;;
-  *) echo "usage: $0 [settlement|suggestions|confirmation|book]" >&2; exit 2 ;;
+  *) echo "usage: $0 [settlement|suggestions|confirmation|book|history]" >&2; exit 2 ;;
 esac
 cargo build --locked --example "$driver"
 "${TENKEI:-tenkei}" conform "facet.$law" --trace "specs/${law}Test.itf.json" -- "${CARGO_TARGET_DIR:-target}/debug/examples/$driver"

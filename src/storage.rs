@@ -1,8 +1,6 @@
 use crate::input;
-use jade_facet::{
-    Choice,
-    book::{Book, View},
-};
+use jade_facet::{Choice, book::Book};
+use serde_json::to_string_pretty;
 use std::{
     error::Error,
     fs::{self, File},
@@ -10,9 +8,9 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-const USAGE: &str = "book init DIR JOB.json | book init DIR CONFIG.json SALES.csv PAYMENTS.csv | book show DIR | book confirm DIR REV CHOICES.json | book cancel DIR REV PAYMENT";
+const USAGE: &str = "book init DIR JOB.json | book init DIR CONFIG.json SALES.csv PAYMENTS.csv | book show DIR [REV] | book history DIR | book restore DIR REV TARGET | book confirm DIR REV CHOICES.json | book cancel DIR REV PAYMENT";
 
-pub fn run(args: &[String]) -> Result<View, Box<dyn Error>> {
+pub fn run(args: &[String]) -> Result<String, Box<dyn Error>> {
     let [action, directory, params @ ..] = args else {
         return Err(USAGE.into());
     };
@@ -23,11 +21,16 @@ pub fn run(args: &[String]) -> Result<View, Box<dyn Error>> {
         let view = book.view()?;
         fs::create_dir_all(dir)?;
         save(dir, &book, true)?;
-        return Ok(view);
+        return Ok(to_string_pretty(&view)?);
     }
-    if action == "show" && params.is_empty() {
+    if action == "show" || action == "history" {
         let book: Book = serde_json::from_reader(File::open(path)?)?;
-        return Ok(book.view()?);
+        return Ok(match (action.as_str(), params) {
+            ("show", []) => to_string_pretty(&book.view()?)?,
+            ("show", [revision]) => to_string_pretty(&book.at(revision.parse()?)?)?,
+            ("history", []) => to_string_pretty(&book.history()?)?,
+            _ => return Err(USAGE.into()),
+        });
     }
     let [revision, value] = params else {
         return Err(USAGE.into());
@@ -45,13 +48,14 @@ pub fn run(args: &[String]) -> Result<View, Box<dyn Error>> {
             let choices: Vec<Choice> = input::json(value)?;
             book.confirm(expected, &choices)?
         }
+        "restore" => book.restore(expected, value.parse()?)?,
         "cancel" => book.cancel(expected, value)?,
         _ => return Err(USAGE.into()),
     };
     if view.revision != expected {
         save(dir, &book, false)?;
     }
-    Ok(view)
+    Ok(to_string_pretty(&view)?)
 }
 
 fn save(dir: &Path, book: &Book, initial: bool) -> Result<(), Box<dyn Error>> {

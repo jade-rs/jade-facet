@@ -81,3 +81,44 @@ fn invalid_batch_and_reinitialization_leave_the_saved_csv_job_intact() {
     }
     assert_eq!(book(dir, "show").output().unwrap().stdout, init.stdout);
 }
+
+#[test]
+fn restore_preserves_history_and_never_reuses_a_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let run = |action, args: &[&str]| {
+        let result = book(dir, action).args(args).output().unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    };
+    run("init", &["examples/confirmation.json"]);
+    let first = run("confirm", &["0", "examples/choices.json"]);
+    let second = run("cancel", &["1", "B01"]);
+    let mut restored = run("restore", &["2", "1"]);
+    assert_eq!(restored["revision"], 3);
+    restored["revision"] = json!(1);
+    assert_eq!(restored, first);
+    assert_eq!(run("show", &["2"]), second);
+    let log = run("history", &[]);
+    assert_eq!(log["base_revision"], 0);
+    assert_eq!(
+        log["entries"][2],
+        json!({
+            "revision":3, "action":"restore","source_revision":1,
+            "choices":serde_json::from_str::<Value>(include_str!("../examples/choices.json")).unwrap()
+        })
+    );
+    let path = dir.join("book.json");
+    let before = fs::read(&path).unwrap();
+    assert_eq!(run("restore", &["3", "1"])["revision"], 3);
+    for args in [["2", "0"], ["3", "4"]] {
+        let failed = book(dir, "restore").args(args).output().unwrap();
+        assert!(!failed.status.success());
+        assert!(failed.stdout.is_empty());
+    }
+    assert_eq!(fs::read(path).unwrap(), before);
+}
