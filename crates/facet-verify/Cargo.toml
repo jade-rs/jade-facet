@@ -1,0 +1,7 @@
+[package]
+name = "facet-verify"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+facet-rules = { path = "../facet-rules" }

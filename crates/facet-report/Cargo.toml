@@ -1,0 +1,10 @@
+[package]
+name = "facet-report"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+facet-match = { path = "../facet-match" }
+facet-rules = { path = "../facet-rules" }
+serde = { version = "1", features = ["derive"] }

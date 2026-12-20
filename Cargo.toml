@@ -1,0 +1,18 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[package]
+name = "jade-facet"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+facet-query = { path = "crates/facet-query" }
+facet-match = { path = "crates/facet-match" }
+facet-rules = { path = "crates/facet-rules" }
+facet-verify = { path = "crates/facet-verify" }
+facet-report = { path = "crates/facet-report" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
